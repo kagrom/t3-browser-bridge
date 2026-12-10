@@ -79,7 +79,7 @@ test("MCP tool call is relayed to the extension and back", async () => {
 
     const list = await call("tools/list", {});
     const names = list.result.tools.map((t) => t.name);
-    for (const n of ["tabs_context_mcp", "navigate", "read_page", "find", "computer", "form_input", "javascript_tool", "browser_batch"]) {
+    for (const n of ["tabs_context_mcp", "navigate", "read_page", "find", "computer", "form_input", "file_upload", "javascript_tool", "browser_batch"]) {
       assert.ok(names.includes(n), `missing tool ${n}`);
     }
 

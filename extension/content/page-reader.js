@@ -251,5 +251,42 @@
     return { url: location.href, title: document.title, text: t.slice(0, maxChars), truncated: t.length > maxChars };
   }
 
-  window.__t3BridgeReader = { buildTree, find, locate, setValue, pageText };
+  // file_upload: finds the file input behind an element and tags it, so the
+  // service worker can find it from the page's main world.
+  //   direct: the element is the input, or a label for it;
+  //   near:   the only file input in a close ancestor (hidden input next to
+  //           an upload button or drop area).
+  const isFileInput = (n) => n?.tagName === "INPUT" && (n.getAttribute("type") || "").toLowerCase() === "file";
+  function deepFileInputs(root) {
+    const out = [];
+    for (const n of root.querySelectorAll("*")) {
+      if (isFileInput(n)) out.push(n);
+      if (n.shadowRoot) out.push(...deepFileInputs(n.shadowRoot));
+    }
+    return out;
+  }
+  function markFileInput(refId, token, mode = "direct") {
+    const el = resolve(refId);
+    if (!el) return { error: `Element ${refId} not found. Read the page again.` };
+    let input = null;
+    if (mode === "direct") {
+      if (isFileInput(el)) input = el;
+      else if (isFileInput(el.control)) input = el.control;
+      else if (isFileInput(el.closest("label")?.control)) input = el.closest("label").control;
+    } else {
+      for (let node = el, i = 0; node && i <= 3; i++) {
+        const found = deepFileInputs(node);
+        if (found.length) {
+          if (found.length === 1) input = found[0];
+          break;
+        }
+        node = node.parentElement || node.getRootNode()?.host || null;
+      }
+    }
+    if (!input) return { marked: false };
+    input.setAttribute("data-t3-upload", token);
+    return { marked: true };
+  }
+
+  window.__t3BridgeReader = { buildTree, find, locate, setValue, pageText, markFileInput };
 })();

@@ -53,9 +53,37 @@ const PAGE = `<!doctype html><html><head><title>Bridge test page</title></head><
   }
 </script></body></html>`;
 
+// Upload patterns seen on real sites: a plain input, a hidden input behind a
+// styled button (TikTok Studio), an input created on click, a drop-only area.
+const UPLOAD_PAGE = `<!doctype html><html><head><title>Upload test</title></head><body>
+<main>
+  <label for="doc">Attachment</label><input id="doc" type="file" multiple>
+  <div class="uploader">
+    <input id="video" type="file" accept="video/*" style="display:none">
+    <button id="pick" onclick="document.getElementById('video').click()">Select video</button>
+  </div>
+  <button id="dyn">Add photo</button>
+  <div id="drop" role="button" tabindex="0" aria-label="Drop area" style="width:300px;height:120px;border:2px dashed #888">Drop files here</div>
+  <p id="log">-</p>
+</main>
+<script>
+  const log = (k, files) => { document.getElementById("log").textContent += " " + k + ":" + [...files].map((f) => f.name + "/" + f.size).join(","); };
+  document.getElementById("doc").addEventListener("change", (e) => log("doc", e.target.files));
+  document.getElementById("video").addEventListener("change", (e) => log("video", e.target.files));
+  document.getElementById("dyn").addEventListener("click", () => {
+    const i = document.createElement("input");
+    i.type = "file";
+    i.addEventListener("change", () => log("photo", i.files));
+    i.click();
+  });
+  const drop = document.getElementById("drop");
+  drop.addEventListener("dragover", (e) => e.preventDefault());
+  drop.addEventListener("drop", (e) => { e.preventDefault(); log("drop", e.dataTransfer.files); });
+</script></body></html>`;
+
 const server = http.createServer((req, res) => {
   res.setHeader("content-type", "text/html");
-  res.end(req.url === "/second" ? "<title>Second</title><h1>Second page</h1>" : PAGE);
+  res.end(req.url === "/second" ? "<title>Second</title><h1>Second page</h1>" : req.url === "/upload" ? UPLOAD_PAGE : PAGE);
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const pageUrl = `http://127.0.0.1:${server.address().port}/`;
@@ -294,6 +322,90 @@ try {
     });
     assert.ok(!r.isError, textOf(r));
     assert.match(textOf(r), /#2 get_page_text/);
+  });
+
+  // ---------- file_upload ----------
+  const files = path.join(tmp, "files");
+  fs.mkdirSync(files);
+  const f = (name, body) => (fs.writeFileSync(path.join(files, name), body), path.join(files, name));
+  const video = f("clip.mp4", Buffer.alloc(2048, 1));
+  const a = f("a.txt", "aaa");
+  const b = f("b.txt", "bbbb");
+  const env = f(".env", "SECRET=1");
+  let up = "";
+  const upRef = (re) => up.match(re)?.[1];
+  const pageLog = async () => textOf(await tool("get_page_text", { tabId }));
+
+  await step("file_upload: setup upload page", async () => {
+    const r = await tool("navigate", { tabId, url: `${pageUrl}upload` });
+    assert.ok(!r.isError, textOf(r));
+    up = textOf(await tool("read_page", { tabId, filter: "interactive" }));
+    assert.match(up, /button "Select video"/);
+  });
+
+  await step("file_upload: refuses missing and credential files before Chrome", async () => {
+    const r1 = await tool("file_upload", { tabId, paths: [path.join(files, "nope.mp4")] });
+    assert.equal(r1.isError, true);
+    assert.match(textOf(r1), /File not found/);
+    const r2 = await tool("file_upload", { tabId, paths: [env] });
+    assert.equal(r2.isError, true);
+    assert.match(textOf(r2), /credential/);
+  });
+
+  await step("file_upload: without ref and with several inputs asks for a ref", async () => {
+    const r = await tool("file_upload", { tabId, paths: [a] });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /2 file inputs/);
+  });
+
+  await step("file_upload: visible input by ref, several files", async () => {
+    const r = await tool("file_upload", { tabId, paths: [a, b], ref: upRef(/textbox "Attachment" \[(ref_\d+)\]/) });
+    assert.ok(!r.isError, textOf(r));
+    assert.match(await pageLog(), /doc:a\.txt\/3,b\.txt\/4/);
+  });
+
+  await step("file_upload: hidden input behind a button (TikTok Studio pattern)", async () => {
+    const r = await tool("file_upload", { tabId, paths: [video], ref: upRef(/button "Select video" \[(ref_\d+)\]/) });
+    assert.ok(!r.isError, textOf(r));
+    assert.match(textOf(r), /file chooser opened by/);
+    assert.match(await pageLog(), /video:clip\.mp4\/2048/);
+  });
+
+  await step("file_upload: one file only for a single input", async () => {
+    const r = await tool("file_upload", { tabId, paths: [a, b], ref: upRef(/button "Select video" \[(ref_\d+)\]/) });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /accepts one file/);
+  });
+
+  await step("file_upload: input created on click (file chooser intercepted)", async () => {
+    const r = await tool("file_upload", { tabId, paths: [a], ref: upRef(/button "Add photo" \[(ref_\d+)\]/) });
+    assert.ok(!r.isError, textOf(r));
+    assert.match(textOf(r), /file chooser opened by/);
+    assert.match(await pageLog(), /photo:a\.txt\/3/);
+  });
+
+  await step("file_upload: computer click opens a chooser, file_upload without ref answers it", async () => {
+    const c = await tool("computer", { tabId, action: "left_click", ref: upRef(/button "Add photo" \[(ref_\d+)\]/) });
+    assert.ok(!c.isError, textOf(c));
+    assert.match(textOf(c), /opened a file chooser/);
+    const r = await tool("file_upload", { tabId, paths: [b] });
+    assert.ok(!r.isError, textOf(r));
+    assert.match(await pageLog(), /photo:b\.txt\/4/);
+  });
+
+  await step("file_upload: drop area without an input", async () => {
+    const r = await tool("file_upload", { tabId, paths: [a], ref: upRef(/button "Drop area" \[(ref_\d+)\]/) });
+    assert.ok(!r.isError, textOf(r));
+    assert.match(textOf(r), /dropped 1 file/);
+    const log = await pageLog();
+    assert.match(log, /drop:a\.txt\/3/);
+    assert.equal(log.match(/doc:/g).length, 1, "drop must not fall back to an unrelated input");
+  });
+
+  await step("file_upload inside browser_batch validates paths", async () => {
+    const r = await tool("browser_batch", { actions: [{ name: "file_upload", input: { tabId, paths: [env] } }] });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /step #1: Refused/);
   });
 
   await step("tabs_create_mcp and tabs_close_mcp", async () => {

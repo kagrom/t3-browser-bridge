@@ -8,6 +8,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import { listSockets, lineReader } from "../host/common.mjs";
 import { TOOLS, SERVER_INSTRUCTIONS } from "./tools.mjs";
+import { prepareArgs } from "./files.mjs";
 
 const SERVER_INFO = { name: "t3-chrome", version: "0.1.0" };
 // One tab group per T3 thread when T3 tells us the thread id (Codex gets
@@ -111,10 +112,15 @@ async function callTool(name, args) {
   }
   if (!TOOLS.some((t) => t.name === name)) return text(`Unknown tool: ${name}`, true);
   try {
+    args = prepareArgs(name, args || {});
+  } catch (err) {
+    return text(err.message, true);
+  }
+  try {
     const res = await request({
       type: "tool_request",
       tool: name,
-      args: args || {},
+      args,
       session: SESSION,
       client: clientName,
     });

@@ -6,7 +6,7 @@
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test test/bridge.test.mjs",
+    "test": "node --test test/bridge.test.mjs test/files.test.mjs",
     "test:e2e": "node test/e2e.mjs",
     "install-host": "node scripts/install.mjs --print-mcp",
     "uninstall-host": "node scripts/install.mjs --uninstall",

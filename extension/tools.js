@@ -164,7 +164,7 @@ function describeTabs(tabs) {
 async function attach(tabId) {
   if (attached.has(tabId)) return;
   await chrome.debugger.attach({ tabId }, "1.3");
-  attached.set(tabId, { console: [], network: new Map(), dialogs: [] });
+  attached.set(tabId, { console: [], network: new Map(), dialogs: [], fileChooser: null });
   await Promise.all([
     cdp(tabId, "Page.enable"),
     cdp(tabId, "Runtime.enable"),
@@ -212,6 +212,9 @@ export function onDebuggerEvent(source, method, params) {
   } else if (method === "Network.loadingFailed") {
     const r = st.network.get(params.requestId);
     if (r) r.status = `failed (${params.errorText})`;
+  } else if (method === "Page.fileChooserOpened") {
+    // Only while an agent click is intercepting choosers (see clickAndCatchChooser).
+    st.fileChooser = { backendNodeId: params.backendNodeId, multiple: params.mode === "selectMultiple", ts: Date.now() };
   } else if (method === "Page.javascriptDialogOpening") {
     // Dialogs block the page. Accept alerts, dismiss confirm/prompt, and tell the agent.
     const accept = params.type === "alert" || params.type === "beforeunload";
@@ -344,6 +347,27 @@ async function click(tabId, { x, y }, button, count, modifiers) {
   }
 }
 
+// Agent clicks intercept file choosers: a native file dialog would block
+// the agent, and it cannot operate it anyway. Interception is on only for
+// the moment of the click, so the user's own clicks still open the dialog.
+const CHOOSER_GRACE_MS = 100;
+const CHOOSER_TTL_MS = 5 * 60_000;
+const CHOOSER_NOTE = "\nThe click opened a file chooser (not shown to the user). To pick files, call file_upload with paths and no ref.";
+
+async function clickAndCatchChooser(tabId, point, button = "left", count = 1, modifiers = 0) {
+  const st = attached.get(tabId);
+  st.fileChooser = null;
+  const intercept = button === "left" && (await cdp(tabId, "Page.setInterceptFileChooserDialog", { enabled: true }).then(() => true, () => false));
+  try {
+    await click(tabId, point, button, count, modifiers);
+    await sleep(150);
+    for (let t = 0; intercept && !st.fileChooser && t < CHOOSER_GRACE_MS; t += 50) await sleep(50);
+  } finally {
+    if (intercept) await cdp(tabId, "Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
+  }
+  return st.fileChooser;
+}
+
 async function computer(args, ctx) {
   const tabId = args.tabId;
   const tab = await ownedTab(tabId, ctx.session);
@@ -380,9 +404,8 @@ async function computer(args, ctx) {
       const p = await targetPoint(tabId, args);
       const button = a === "right_click" ? "right" : "left";
       const count = a === "double_click" ? 2 : a === "triple_click" ? 3 : 1;
-      await click(tabId, p, button, count, mods);
-      await sleep(150);
-      return ok(`${a} at (${Math.round(p.x)}, ${Math.round(p.y)})${args.ref ? ` on ${args.ref}` : ""}.${dialogNotes(tabId)}`);
+      const chooser = await clickAndCatchChooser(tabId, p, button, count, mods);
+      return ok(`${a} at (${Math.round(p.x)}, ${Math.round(p.y)})${args.ref ? ` on ${args.ref}` : ""}.${chooser ? CHOOSER_NOTE : ""}${dialogNotes(tabId)}`);
     }
     case "hover": {
       const p = await targetPoint(tabId, args);
@@ -439,6 +462,117 @@ async function computer(args, ctx) {
     default:
       return fail(`Unknown action: ${a}`);
   }
+}
+
+// ---------- file upload ----------
+// Main-world search for file inputs, through open shadow roots and
+// same-origin iframes (page-reader only sees the main frame's isolated world).
+const FIND_FILE_INPUTS = `(() => {
+  const out = [];
+  const walk = (root) => {
+    for (const n of root.querySelectorAll("*")) {
+      if (n.tagName === "INPUT" && (n.getAttribute("type") || "").toLowerCase() === "file") out.push(n);
+      if (n.shadowRoot) walk(n.shadowRoot);
+      if (n.tagName === "IFRAME") { try { if (n.contentDocument) walk(n.contentDocument); } catch {} }
+    }
+  };
+  walk(document);
+  return out;
+})()`;
+
+async function evalElement(tabId, expression) {
+  const res = await cdp(tabId, "Runtime.evaluate", { expression, returnByValue: false });
+  if (res.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text);
+  return res.result;
+}
+
+async function fileInputInfo(tabId, objectId) {
+  const r = await cdp(tabId, "Runtime.callFunctionOn", {
+    objectId,
+    returnByValue: true,
+    functionDeclaration: "function () { return { multiple: this.multiple, accept: this.accept, files: [...(this.files || [])].map((f) => f.name) }; }",
+  });
+  return r.result.value;
+}
+
+async function setFiles(tabId, objectId, paths) {
+  const info = await fileInputInfo(tabId, objectId);
+  if (paths.length > 1 && !info.multiple) throw new Error(`This file input accepts one file; got ${paths.length}.`);
+  await cdp(tabId, "DOM.setFileInputFiles", { files: paths, objectId });
+  const after = await fileInputInfo(tabId, objectId);
+  return `${after.files.length} file(s) set: ${after.files.join(", ")}${info.accept ? ` (input accepts ${info.accept})` : ""}.`;
+}
+
+async function objectForBackendNode(tabId, backendNodeId) {
+  const { object } = await cdp(tabId, "DOM.resolveNode", { backendNodeId });
+  if (!object?.objectId) throw new Error("The file input is gone. Click the upload button again.");
+  return object.objectId;
+}
+
+async function fileUpload(args, ctx) {
+  const tab = await ownedTab(args.tabId, ctx.session);
+  const denied = await checkPermission(tab.url, "site", ctx);
+  if (denied) return fail(denied);
+  const paths = args.paths;
+  if (!Array.isArray(paths) || !paths.length) return fail('file_upload needs "paths".');
+  await attach(tab.id);
+  const st = attached.get(tab.id);
+  const done = (how, msg) => ok(`Uploaded to ${how}: ${msg} The page now processes the file(s); check it with read_page or a screenshot.${dialogNotes(tab.id)}`);
+
+  if (args.ref) {
+    const markedInput = async (mode) => {
+      const token = crypto.randomUUID();
+      const r = await inPage(tab.id, (ref, t, m) => window.__t3BridgeReader.markFileInput(ref, t, m), [args.ref, token, mode]);
+      if (!r || r.error) throw new Error(r?.error || `Element ${args.ref} not found.`);
+      if (!r.marked) return null;
+      const el = await evalElement(
+        tab.id,
+        `(() => { const deep = (root) => { const hit = root.querySelector('[data-t3-upload="${token}"]'); if (hit) return hit; for (const n of root.querySelectorAll("*")) { const h = n.shadowRoot && deep(n.shadowRoot); if (h) return h; } return null; }; const el = deep(document); el?.removeAttribute("data-t3-upload"); return el; })()`,
+      );
+      return el.objectId || null;
+    };
+    // 1. The file input itself, or its label.
+    let objectId = await markedInput("direct");
+    if (objectId) return done(`the file input at ${args.ref}`, await setFiles(tab.id, objectId, paths));
+    // 2. An upload button or drop area: click it like the user would and
+    //    answer the file chooser it opens (also inputs created on click).
+    const point = await targetPoint(tab.id, { ref: args.ref });
+    const chooser = await clickAndCatchChooser(tab.id, point);
+    st.fileChooser = null;
+    if (chooser?.backendNodeId) {
+      return done(`the file chooser opened by ${args.ref}`, await setFiles(tab.id, await objectForBackendNode(tab.id, chooser.backendNodeId), paths));
+    }
+    // 3. No chooser: the only file input right next to the element.
+    objectId = await markedInput("near");
+    if (objectId) return done(`the file input next to ${args.ref}`, await setFiles(tab.id, objectId, paths));
+    // 4. A drop area without any file input.
+    const data = { items: [], files: paths, dragOperationsMask: 1 };
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await cdp(tab.id, "Input.dispatchDragEvent", { type, x: point.x, y: point.y, data });
+    }
+    return ok(`No file input or file chooser at ${args.ref}; dropped ${paths.length} file(s) onto it instead. Check with a screenshot whether the page accepted them.${dialogNotes(tab.id)}`);
+  }
+
+  // No ref: the chooser opened by the agent's last click...
+  const ch = st.fileChooser;
+  st.fileChooser = null;
+  if (ch?.backendNodeId && Date.now() - ch.ts < CHOOSER_TTL_MS) {
+    try {
+      return done("the file chooser opened by your last click", await setFiles(tab.id, await objectForBackendNode(tab.id, ch.backendNodeId), paths));
+    } catch (err) {
+      if (/accepts one file/.test(err.message)) throw err;
+      // Stale node: fall through to searching the page.
+    }
+  }
+  // ...or the page's only file input.
+  const res = await evalElement(tab.id, `(() => { const all = ${FIND_FILE_INPUTS}; return all.length === 1 ? all[0] : all.length; })()`);
+  if (res.objectId) return done("the page's file input", await setFiles(tab.id, res.objectId, paths));
+  const n = res.value ?? 0;
+  return fail(
+    n === 0
+      ? "No file input on this page. Pass ref of the upload button or drop area (from read_page/find), or click it first and then call file_upload."
+      : `The page has ${n} file inputs. Pass ref of the upload button or drop area you mean (from read_page/find).`,
+  );
 }
 
 // ---------- navigation ----------
@@ -540,6 +674,7 @@ const HANDLERS = {
 
   navigate,
   computer,
+  file_upload: fileUpload,
 
   async read_page(args, ctx) {
     const r = await readTool(args, ctx, (o) => window.__t3BridgeReader.buildTree(o), [
