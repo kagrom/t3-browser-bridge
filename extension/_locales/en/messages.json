@@ -1,0 +1,104 @@
+{
+  "extName": {
+    "message": "T3 Chrome Bridge"
+  },
+  "extDescription": {
+    "message": "Lets coding agents in T3 Code use this Chrome browser, with per-site approval."
+  },
+  "commandStop": {
+    "message": "Stop T3 Code agents in Chrome"
+  },
+  "stopButton": {
+    "message": "Stop"
+  },
+  "indicatorLabel": {
+    "message": "$P1$ is controlling this tab",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupConnected": {
+    "message": "Connected to T3 Code agents"
+  },
+  "popupDisconnected": {
+    "message": "Not connected. Run scripts/install.mjs and reload the extension."
+  },
+  "popupPaused": {
+    "message": "Agents are stopped."
+  },
+  "popupResume": {
+    "message": "Resume"
+  },
+  "popupStop": {
+    "message": "Stop all agents"
+  },
+  "popupMode": {
+    "message": "Site access"
+  },
+  "popupModeAsk": {
+    "message": "Ask for each new site"
+  },
+  "popupModeAll": {
+    "message": "Allow all sites (not recommended)"
+  },
+  "popupJs": {
+    "message": "Allow javascript_tool (asks separately for each site)"
+  },
+  "popupAllowed": {
+    "message": "Always allowed sites"
+  },
+  "popupNoSites": {
+    "message": "No sites yet."
+  },
+  "popupRemove": {
+    "message": "Remove"
+  },
+  "popupBlocked": {
+    "message": "Blocked sites (one pattern per line, * as wildcard)"
+  },
+  "popupSave": {
+    "message": "Save"
+  },
+  "popupSaved": {
+    "message": "Saved."
+  },
+  "approveTitle": {
+    "message": "Allow access to this site?"
+  },
+  "approveBody": {
+    "message": "An agent in T3 Code ($P1$) wants to read and act on $P2$ in your Chrome, using your signed-in session.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "approveBodyJs": {
+    "message": "An agent in T3 Code ($P1$) wants to run JavaScript on $P2$ in your Chrome, using your signed-in session.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "approveOnce": {
+    "message": "Allow for this session"
+  },
+  "approveAlways": {
+    "message": "Always allow on this site"
+  },
+  "approveDeny": {
+    "message": "Deny"
+  },
+  "approveTimeout": {
+    "message": "No answer within 2 minutes counts as Deny."
+  }
+}

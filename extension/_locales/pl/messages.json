@@ -1,0 +1,104 @@
+{
+  "extName": {
+    "message": "T3 Chrome Bridge"
+  },
+  "extDescription": {
+    "message": "Pozwala agentom w T3 Code korzystać z tej przeglądarki Chrome, za zgodą na każdą witrynę."
+  },
+  "commandStop": {
+    "message": "Zatrzymaj agentów T3 Code w Chrome"
+  },
+  "stopButton": {
+    "message": "Zatrzymaj"
+  },
+  "indicatorLabel": {
+    "message": "$P1$ steruje tą kartą",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupConnected": {
+    "message": "Połączono z agentami T3 Code"
+  },
+  "popupDisconnected": {
+    "message": "Brak połączenia. Uruchom scripts/install.mjs i przeładuj rozszerzenie."
+  },
+  "popupPaused": {
+    "message": "Agenci są zatrzymani."
+  },
+  "popupResume": {
+    "message": "Wznów"
+  },
+  "popupStop": {
+    "message": "Zatrzymaj wszystkich agentów"
+  },
+  "popupMode": {
+    "message": "Dostęp do witryn"
+  },
+  "popupModeAsk": {
+    "message": "Pytaj przy każdej nowej witrynie"
+  },
+  "popupModeAll": {
+    "message": "Zezwalaj na wszystkie witryny (niezalecane)"
+  },
+  "popupJs": {
+    "message": "Zezwalaj na javascript_tool (osobna zgoda dla każdej witryny)"
+  },
+  "popupAllowed": {
+    "message": "Witryny zawsze dozwolone"
+  },
+  "popupNoSites": {
+    "message": "Brak witryn."
+  },
+  "popupRemove": {
+    "message": "Usuń"
+  },
+  "popupBlocked": {
+    "message": "Witryny zablokowane (jeden wzorzec w wierszu, * jako symbol wieloznaczny)"
+  },
+  "popupSave": {
+    "message": "Zapisz"
+  },
+  "popupSaved": {
+    "message": "Zapisano."
+  },
+  "approveTitle": {
+    "message": "Zezwolić na dostęp do tej witryny?"
+  },
+  "approveBody": {
+    "message": "Agent w T3 Code ($P1$) chce odczytywać witrynę $P2$ i wykonywać na niej działania w Twoim Chrome, w Twojej zalogowanej sesji.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "approveBodyJs": {
+    "message": "Agent w T3 Code ($P1$) chce uruchamiać JavaScript na witrynie $P2$ w Twoim Chrome, w Twojej zalogowanej sesji.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "approveOnce": {
+    "message": "Zezwól w tej sesji"
+  },
+  "approveAlways": {
+    "message": "Zawsze zezwalaj na tej witrynie"
+  },
+  "approveDeny": {
+    "message": "Odmów"
+  },
+  "approveTimeout": {
+    "message": "Brak odpowiedzi w ciągu 2 minut oznacza odmowę."
+  }
+}

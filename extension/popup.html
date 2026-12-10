@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>T3 Chrome Bridge</title>
+  <link rel="stylesheet" href="ui.css">
+  <style>body { width: 340px; padding: 14px; }</style>
+</head>
+<body>
+  <h1 data-i18n="extName"></h1>
+  <div class="status"><span class="dot" id="dot"></span><span id="status"></span></div>
+  <div class="row" style="margin-top:10px">
+    <button class="danger" id="stop" data-i18n="popupStop"></button>
+    <button class="primary" id="resume" data-i18n="popupResume" hidden></button>
+  </div>
+
+  <h2 data-i18n="popupMode"></h2>
+  <select id="mode">
+    <option value="ask" data-i18n="popupModeAsk"></option>
+    <option value="allow_all" data-i18n="popupModeAll"></option>
+  </select>
+  <label class="check"><input type="checkbox" id="js"><span data-i18n="popupJs"></span></label>
+
+  <h2 data-i18n="popupAllowed"></h2>
+  <ul class="sites" id="sites"></ul>
+
+  <h2 data-i18n="popupBlocked"></h2>
+  <textarea id="blocked" spellcheck="false" placeholder="*.bank.com&#10;mail.google.com"></textarea>
+  <div class="row" style="margin-top:8px; align-items:center">
+    <button id="save" data-i18n="popupSave"></button>
+    <span class="muted" id="saved" aria-live="polite"></span>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

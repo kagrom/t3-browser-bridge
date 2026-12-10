@@ -1,0 +1,144 @@
+// Settings (chrome.storage.local) and site permissions.
+//
+// mode "ask"       - each new site asks the user (default)
+// mode "allow_all" - no prompts (blocked patterns still apply)
+// allowedSites     - { "example.com": { js: false } } granted with "Always allow"
+// blockedPatterns  - wildcard host/path patterns the agent may never open
+// jsEnabled        - javascript_tool is off unless the user turns it on
+export const settings = {
+  mode: "ask",
+  jsEnabled: false,
+  allowedSites: {},
+  blockedPatterns: [],
+  paused: false,
+};
+
+export async function loadSettings() {
+  const s = await chrome.storage.local.get(Object.keys(settings));
+  Object.assign(settings, s);
+  return settings;
+}
+
+const sessionGrants = new Map(); // session -> Set("host" | "host#js")
+const pendingApprovals = new Map(); // approvalId -> { resolve, key }
+const inflight = new Map(); // `${session}|${key}` -> Promise<boolean>
+const APPROVAL_TIMEOUT_MS = 120_000;
+
+export function hostOf(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === "http:" || u.protocol === "https:") return u.hostname;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function wildcardToRegExp(pattern) {
+  const esc = pattern.trim().replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  return new RegExp(`^${esc}$`, "i");
+}
+
+export function isBlocked(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  const target = `${u.hostname}${u.pathname}`;
+  return settings.blockedPatterns.some((p) => {
+    if (!p.trim()) return false;
+    const re = wildcardToRegExp(p);
+    return re.test(u.hostname) || re.test(target);
+  });
+}
+
+// Pages without a site (about:blank, chrome://newtab) need no approval.
+export function isNeutralUrl(url) {
+  return !url || url === "about:blank" || url.startsWith("chrome://newtab") || url.startsWith("chrome-search://");
+}
+
+/**
+ * Ensure the session may act on `url`. kind: "site" | "js".
+ * Returns null when allowed, or an error string for the agent.
+ */
+export async function checkPermission(url, kind, ctx) {
+  if (settings.paused) {
+    return "The user stopped browser control in Chrome. Ask the user to resume it in the T3 Chrome Bridge popup.";
+  }
+  if (kind === "js" && !settings.jsEnabled) {
+    return "javascript_tool is turned off. The user can turn it on in the T3 Chrome Bridge options.";
+  }
+  if (isNeutralUrl(url)) return null;
+  const host = hostOf(url);
+  if (!host) return `This page (${url.slice(0, 80)}) cannot be controlled by the extension.`;
+  if (isBlocked(url)) return `The user blocked ${host} in T3 Chrome Bridge. Do not try to reach it another way.`;
+
+  const site = settings.allowedSites[host];
+  if (kind === "site" && (settings.mode === "allow_all" || site)) return null;
+  if (kind === "js" && site?.js) return null;
+
+  const key = kind === "js" ? `${host}#js` : host;
+  if (sessionGrants.get(ctx.session)?.has(key)) return null;
+
+  const flightKey = `${ctx.session}|${key}`;
+  if (!inflight.has(flightKey)) {
+    inflight.set(
+      flightKey,
+      askUser({ host, kind, key, ctx }).finally(() => inflight.delete(flightKey)),
+    );
+  }
+  const allowed = await inflight.get(flightKey);
+  return allowed
+    ? null
+    : `The user has explicitly declined access to ${host}${kind === "js" ? " (JavaScript)" : ""}. Do not attempt workarounds; ask the user how to proceed.`;
+}
+
+async function askUser({ host, kind, key, ctx }) {
+  const id = crypto.randomUUID();
+  const params = new URLSearchParams({ id, host, kind, client: ctx.client || "", session: ctx.session || "" });
+  return new Promise((resolve) => {
+    // Register before opening the window: a fast click must not be lost.
+    let winId = null;
+    const timer = setTimeout(() => finish("deny"), APPROVAL_TIMEOUT_MS);
+    const onClosed = (wid) => {
+      if (wid === winId) finish("deny");
+    };
+    pendingApprovals.set(id, { finish });
+    chrome.windows.onRemoved.addListener(onClosed);
+    chrome.windows
+      .create({ url: chrome.runtime.getURL(`approve.html?${params}`), type: "popup", width: 460, height: 400, focused: true })
+      .then((win) => {
+        winId = win.id;
+        if (!pendingApprovals.has(id)) chrome.windows.remove(win.id).catch(() => {});
+      })
+      .catch(() => finish("deny"));
+    async function finish(decision) {
+      if (!pendingApprovals.has(id)) return;
+      pendingApprovals.delete(id);
+      clearTimeout(timer);
+      chrome.windows.onRemoved.removeListener(onClosed);
+      if (winId !== null) chrome.windows.remove(winId).catch(() => {});
+      if (decision === "once") {
+        if (!sessionGrants.has(ctx.session)) sessionGrants.set(ctx.session, new Set());
+        sessionGrants.get(ctx.session).add(key);
+      } else if (decision === "always") {
+        const sites = { ...settings.allowedSites };
+        sites[host] = { ...(sites[host] || {}), ...(kind === "js" ? { js: true } : {}) };
+        settings.allowedSites = sites;
+        await chrome.storage.local.set({ allowedSites: sites });
+      }
+      resolve(decision === "once" || decision === "always");
+    }
+  });
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type === "approval_decision") pendingApprovals.get(msg.id)?.finish(msg.decision);
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  for (const [k, v] of Object.entries(changes)) if (k in settings) settings[k] = v.newValue ?? settings[k];
+});

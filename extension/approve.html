@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>T3 Chrome Bridge</title>
+  <link rel="stylesheet" href="ui.css">
+  <style>
+    body { padding: 20px; }
+    .host { font-family: ui-monospace, Menlo, monospace; font-size: 15px; font-weight: 600; word-break: break-all; margin: 8px 0 12px; }
+    .actions { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 10px; }
+    .actions button { width: 100%; padding: 9px 12px; }
+  </style>
+</head>
+<body>
+  <h1 data-i18n="approveTitle"></h1>
+  <div class="host" id="host"></div>
+  <p id="body"></p>
+  <div class="actions">
+    <button class="primary" id="once" data-i18n="approveOnce"></button>
+    <button id="always" data-i18n="approveAlways"></button>
+    <button class="danger" id="deny" data-i18n="approveDeny"></button>
+  </div>
+  <p class="muted" data-i18n="approveTimeout"></p>
+  <script src="approve.js"></script>
+</body>
+</html>

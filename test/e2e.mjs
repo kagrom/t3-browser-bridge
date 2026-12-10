@@ -1,0 +1,322 @@
+#!/usr/bin/env node
+// End-to-end test in a real browser (Chrome for Testing from Playwright's
+// cache), with a temporary profile. Does not touch the user's Chrome.
+//
+//   node test/e2e.mjs [path/to/chrome-binary]
+//
+// Chain under test: MCP JSON-RPC -> mcp/server.mjs -> socket -> native host
+// (started by Chrome) -> extension service worker -> CDP / content script.
+import { spawn } from "node:child_process";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function findChrome() {
+  if (process.argv[2]) return process.argv[2];
+  const base = path.join(os.homedir(), "Library/Caches/ms-playwright");
+  const dirs = fs.readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)).sort().reverse();
+  for (const d of dirs) {
+    const p = path.join(base, d, "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing");
+    if (fs.existsSync(p)) return p;
+  }
+  throw new Error("No Chrome for Testing found; pass a binary path.");
+}
+
+// ---------- test page ----------
+const PAGE = `<!doctype html><html><head><title>Bridge test page</title></head><body>
+<main>
+  <h1>Order form</h1>
+  <label for="name">Full name</label><input id="name" placeholder="Your name">
+  <label for="pw">Password</label><input id="pw" type="password" value="hunter2">
+  <label for="city">City</label><input id="city">
+  <label for="size">Size</label><select id="size"><option>Small</option><option>Large</option></select>
+  <label><input type="checkbox" id="gift"> Gift wrap</label>
+  <button id="submit" onclick="submitForm()">Submit order</button>
+  <p id="out">Not submitted</p>
+  <a href="/second">Second page</a>
+</main>
+<script>
+  function submitForm() {
+    const $ = (id) => document.getElementById(id);
+    const v = [$("name").value, $("city").value, $("size").value, $("gift").checked].join("|");
+    document.getElementById("out").textContent = "Submitted: " + v;
+    console.log("submitted", v);
+  }
+</script></body></html>`;
+
+const server = http.createServer((req, res) => {
+  res.setHeader("content-type", "text/html");
+  res.end(req.url === "/second" ? "<title>Second</title><h1>Second page</h1>" : PAGE);
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const pageUrl = `http://127.0.0.1:${server.address().port}/`;
+
+// ---------- temp profile, extension copy with a fixed key, native host ----------
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "t3cb-e2e-"));
+const udd = path.join(tmp, "profile");
+const extDir = path.join(tmp, "extension");
+const bridgeDir = path.join(tmp, "bridge");
+fs.cpSync(path.join(ROOT, "extension"), extDir, { recursive: true });
+
+const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const der = crypto.createPublicKey(privateKey).export({ type: "spki", format: "der" });
+const extId = [...crypto.createHash("sha256").update(der).digest("hex").slice(0, 32)]
+  .map((c) => String.fromCharCode(97 + parseInt(c, 16)))
+  .join("");
+const manifest = JSON.parse(fs.readFileSync(path.join(extDir, "manifest.json"), "utf8"));
+manifest.key = der.toString("base64");
+fs.writeFileSync(path.join(extDir, "manifest.json"), JSON.stringify(manifest));
+
+const launcher = path.join(tmp, "launch-host.sh");
+fs.writeFileSync(
+  launcher,
+  `#!/bin/sh\nexport T3_CHROME_BRIDGE_DIR="${bridgeDir}"\nexec "${process.execPath}" "${path.join(ROOT, "host/native-host.mjs")}" "$@"\n`,
+  { mode: 0o755 },
+);
+const nmDir = path.join(udd, "NativeMessagingHosts");
+fs.mkdirSync(nmDir, { recursive: true });
+fs.writeFileSync(
+  path.join(nmDir, "com.t3code.chrome_bridge.json"),
+  JSON.stringify({ name: "com.t3code.chrome_bridge", description: "test", path: launcher, type: "stdio", allowed_origins: [`chrome-extension://${extId}/`] }),
+);
+
+const chrome = spawn(
+  findChrome(),
+  [
+    `--user-data-dir=${udd}`,
+    `--load-extension=${extDir}`,
+    `--disable-extensions-except=${extDir}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--remote-debugging-port=0",
+    "--window-size=1200,900",
+    "about:blank",
+  ],
+  { stdio: ["ignore", "ignore", "pipe"] },
+);
+let devtoolsPort;
+chrome.stderr.on("data", (d) => {
+  const m = String(d).match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/);
+  if (m) devtoolsPort = Number(m[1]);
+});
+
+// ---------- MCP client ----------
+const mcp = spawn(process.execPath, [path.join(ROOT, "mcp/server.mjs")], {
+  env: { ...process.env, T3_CHROME_BRIDGE_DIR: bridgeDir, T3CODE_THREAD_ID: "e2e-thread" },
+  stdio: ["pipe", "pipe", "inherit"],
+});
+const responses = new Map();
+let mbuf = "";
+mcp.stdout.on("data", (c) => {
+  mbuf += c;
+  let i;
+  while ((i = mbuf.indexOf("\n")) >= 0) {
+    const msg = JSON.parse(mbuf.slice(0, i));
+    mbuf = mbuf.slice(i + 1);
+    responses.set(msg.id, msg);
+  }
+});
+let rid = 1;
+async function rpc(method, params, timeoutMs = 60_000) {
+  const id = rid++;
+  mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (responses.has(id)) return responses.get(id);
+    await sleep(30);
+  }
+  throw new Error(`timeout: ${method}`);
+}
+async function tool(name, args = {}) {
+  const r = await rpc("tools/call", { name, arguments: args });
+  return r.result;
+}
+const textOf = (r) => r.content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
+
+// Approve the site in the approval popup through DevTools (simulates the user's click).
+async function approvePopup(button = "once") {
+  for (let i = 0; i < 100; i++) {
+    const targets = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)).json();
+    const t = targets.find((x) => x.url.includes("/approve.html"));
+    if (t) {
+      const ws = new WebSocket(t.webSocketDebuggerUrl);
+      await new Promise((r) => ws.addEventListener("open", r));
+      const done = new Promise((r) => ws.addEventListener("message", (e) => JSON.parse(e.data).id === 1 && r(JSON.parse(e.data))));
+      // Wait until approve.js has run (buttons get their labels), then click.
+      const expression = `new Promise((resolve) => {
+        const go = () => { const b = document.getElementById(${JSON.stringify(button)}); if (b && b.textContent) { b.click(); resolve(true); } else setTimeout(go, 50); };
+        go();
+      })`;
+      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true } }));
+      await Promise.race([done, sleep(5000)]);
+      ws.close();
+      return t.url;
+    }
+    await sleep(100);
+  }
+  throw new Error("approval popup did not appear");
+}
+
+const results = [];
+async function step(name, fn) {
+  try {
+    await fn();
+    results.push(`PASS ${name}`);
+  } catch (err) {
+    results.push(`FAIL ${name}: ${err.message}`);
+  }
+}
+
+try {
+  await rpc("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "e2e" }, capabilities: {} });
+
+  let connected = false;
+  for (let i = 0; i < 60 && !connected; i++) {
+    const r = await tool("browser_status");
+    connected = !r.isError;
+    if (!connected) await sleep(500);
+  }
+  await step("extension connects through the native host", async () => assert.ok(connected, "no connection after 30 s"));
+  if (!connected) throw new Error("stop: not connected");
+
+  let tabId;
+  await step("tabs_context_mcp creates a tab group", async () => {
+    const r = await tool("tabs_context_mcp", { createIfEmpty: true });
+    assert.ok(!r.isError, textOf(r));
+    tabId = Number(textOf(r).match(/tabId (\d+)/)[1]);
+    assert.match(textOf(r), /T3 e2e-th/);
+  });
+
+  await step("navigate asks for approval, then loads the page", async () => {
+    const pending = tool("navigate", { url: pageUrl, tabId });
+    const popupUrl = await approvePopup("once");
+    assert.match(popupUrl, /host=127\.0\.0\.1/);
+    const r = await pending;
+    assert.ok(!r.isError, textOf(r));
+    assert.match(textOf(r), /Bridge test page/);
+  });
+
+  let tree = "";
+  await step("read_page returns refs and redacts the password", async () => {
+    const r = await tool("read_page", { tabId });
+    tree = textOf(r);
+    assert.ok(!r.isError, tree);
+    assert.match(tree, /textbox "Full name" \[ref_\d+\]/);
+    assert.match(tree, /button "Submit order" \[ref_\d+\]/);
+    assert.match(tree, /\[value redacted\]/);
+    assert.ok(!tree.includes("hunter2"), "password leaked");
+  });
+  const ref = (re) => tree.match(re)?.[1];
+
+  await step("find locates the button", async () => {
+    const r = await tool("find", { tabId, query: "submit button" });
+    assert.match(textOf(r), /Submit order/);
+  });
+
+  await step("form_input fills text, select and checkbox", async () => {
+    for (const [re, value] of [
+      [/textbox "Full name" \[(ref_\d+)\]/, "Ada Lovelace"],
+      [/combobox "Size" \[(ref_\d+)\]/, "Large"],
+      [/checkbox "Gift wrap" \[(ref_\d+)\]/, true],
+    ]) {
+      const r = await tool("form_input", { tabId, ref: ref(re), value });
+      assert.ok(!r.isError, textOf(r));
+    }
+  });
+
+  await step("computer type into a field (CDP insertText)", async () => {
+    const r = await tool("computer", { tabId, action: "type", ref: ref(/textbox "City" \[(ref_\d+)\]/), text: "Gdańsk" });
+    assert.ok(!r.isError, textOf(r));
+  });
+
+  await step("computer left_click on ref submits the form", async () => {
+    const c = await tool("read_console_messages", { tabId }); // start collecting
+    assert.ok(!c.isError, textOf(c));
+    const r = await tool("computer", { tabId, action: "left_click", ref: ref(/button "Submit order" \[(ref_\d+)\]/) });
+    assert.ok(!r.isError, textOf(r));
+    const t = await tool("get_page_text", { tabId });
+    assert.match(textOf(t), /Submitted: Ada Lovelace\|Gdańsk\|Large\|true/);
+  });
+
+  await step("read_console_messages sees the page log", async () => {
+    const r = await tool("read_console_messages", { tabId, pattern: "submitted" });
+    assert.match(textOf(r), /submitted Ada Lovelace/);
+  });
+
+  await step("computer screenshot returns a JPEG", async () => {
+    const r = await tool("computer", { tabId, action: "screenshot" });
+    assert.ok(!r.isError, textOf(r));
+    const img = r.content.find((c) => c.type === "image");
+    assert.ok(img && img.data.length > 1000, "no image");
+    fs.writeFileSync(path.join(tmp, "screenshot.jpg"), Buffer.from(img.data, "base64"));
+  });
+
+  await step("computer click by coordinate follows a link", async () => {
+    const shot = await tool("computer", { tabId, action: "screenshot" });
+    assert.ok(!shot.isError);
+    const r = await tool("find", { tabId, query: "second page" });
+    const linkRef = textOf(r).match(/\[(ref_\d+)\]/)[1];
+    const c = await tool("computer", { tabId, action: "left_click", ref: linkRef });
+    assert.ok(!c.isError, textOf(c));
+    await sleep(800);
+    const ctx = await tool("tabs_context_mcp", {});
+    assert.match(textOf(ctx), /Second/);
+    const back = await tool("navigate", { tabId, url: "back" });
+    assert.ok(!back.isError, textOf(back));
+  });
+
+  await step("javascript_tool is off by default", async () => {
+    const r = await tool("javascript_tool", { tabId, text: "1+1" });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /turned off/);
+  });
+
+  await step("tabs outside the session group are refused", async () => {
+    const r = await tool("read_page", { tabId: tabId + 1000 });
+    assert.equal(r.isError, true);
+  });
+
+  await step("browser_batch runs steps in order", async () => {
+    const r = await tool("browser_batch", {
+      actions: [
+        { name: "computer", input: { tabId, action: "scroll", scroll_direction: "down" } },
+        { name: "get_page_text", input: { tabId } },
+      ],
+    });
+    assert.ok(!r.isError, textOf(r));
+    assert.match(textOf(r), /#2 get_page_text/);
+  });
+
+  await step("tabs_create_mcp and tabs_close_mcp", async () => {
+    const r = await tool("tabs_create_mcp", { url: pageUrl });
+    assert.ok(!r.isError, textOf(r));
+    const id = Number(textOf(r).match(/tab (\d+)/)[1]);
+    const c = await tool("tabs_close_mcp", { tabId: id });
+    assert.ok(!c.isError, textOf(c));
+  });
+
+  await step("denied site returns a no-workaround message", async () => {
+    const pending = tool("navigate", { tabId, url: `http://localhost:${server.address().port}/` });
+    await approvePopup("deny");
+    const r = await pending;
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /explicitly declined/);
+  });
+} catch (err) {
+  results.push(`ABORT ${err.message}`);
+} finally {
+  console.log(results.join("\n"));
+  console.log(`artifacts: ${tmp}`);
+  mcp.kill();
+  chrome.kill();
+  server.close();
+  const failed = results.some((r) => !r.startsWith("PASS"));
+  setTimeout(() => process.exit(failed ? 1 : 0), 500);
+}

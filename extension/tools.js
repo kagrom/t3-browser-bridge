@@ -1,0 +1,580 @@
+// Tool implementations. Input goes through the Chrome DevTools Protocol
+// (chrome.debugger), page reading through the page-reader content script.
+import { checkPermission, isNeutralUrl, settings } from "./settings.js";
+import { pressKeys } from "./keys.js";
+
+const GROUP_COLOR = "purple";
+const MAX_IMAGE_WIDTH = 1568;
+const LOG_LIMIT = 1000;
+
+const attached = new Map(); // tabId -> { console: [], network: Map, dialogs: [] }
+const imageScale = new Map(); // tabId -> image px per CSS px of the last screenshot
+const sessionGroups = new Map(); // session -> groupId (mirrored in storage.session)
+const busy = new Map(); // tabId -> timeout for hiding the indicator
+
+// ---------- helpers ----------
+const ok = (text) => ({ content: [{ type: "text", text }] });
+const fail = (text) => ({ isError: true, content: [{ type: "text", text }] });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function shortLabel(session) {
+  return `T3 ${String(session || "").replace(/^(t3-|mcp-)/, "").slice(0, 6)}`;
+}
+
+async function loadGroups() {
+  if (sessionGroups.size) return;
+  const { groups = {} } = await chrome.storage.session.get("groups");
+  for (const [s, g] of Object.entries(groups)) sessionGroups.set(s, g);
+}
+
+async function saveGroups() {
+  await chrome.storage.session.set({ groups: Object.fromEntries(sessionGroups) });
+}
+
+async function groupFor(session) {
+  await loadGroups();
+  const gid = sessionGroups.get(session);
+  if (gid === undefined) return null;
+  try {
+    await chrome.tabGroups.get(gid);
+    return gid;
+  } catch {
+    sessionGroups.delete(session);
+    await saveGroups();
+    return null;
+  }
+}
+
+async function createTabInGroup(session, url) {
+  const gid = await groupFor(session);
+  let windowId;
+  if (gid !== null) windowId = (await chrome.tabGroups.get(gid)).windowId;
+  const tab = await chrome.tabs.create({ url: url || "about:blank", active: false, ...(windowId ? { windowId } : {}) });
+  const newGid = await chrome.tabs.group({ tabIds: [tab.id], ...(gid !== null ? { groupId: gid } : {}) });
+  if (gid === null) {
+    await chrome.tabGroups.update(newGid, { title: shortLabel(session), color: GROUP_COLOR, collapsed: false });
+    sessionGroups.set(session, newGid);
+    await saveGroups();
+  }
+  return tab;
+}
+
+async function ownedTab(tabId, session) {
+  if (typeof tabId !== "number") throw new Error("tabId is required. Call tabs_context_mcp first.");
+  let tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch {
+    throw new Error(`Tab ${tabId} does not exist. Call tabs_context_mcp to get current tab ids.`);
+  }
+  const gid = await groupFor(session);
+  if (gid === null || tab.groupId !== gid) {
+    throw new Error(`Tab ${tabId} is not in this session's tab group. Use tabs_context_mcp / tabs_create_mcp.`);
+  }
+  return tab;
+}
+
+function describeTabs(tabs) {
+  return tabs.map((t) => `- tabId ${t.id}${t.active ? " (active)" : ""}: ${t.title || "(no title)"} - ${t.url || t.pendingUrl || ""}`).join("\n");
+}
+
+// ---------- debugger ----------
+async function attach(tabId) {
+  if (attached.has(tabId)) return;
+  await chrome.debugger.attach({ tabId }, "1.3");
+  attached.set(tabId, { console: [], network: new Map(), dialogs: [] });
+  await Promise.all([
+    cdp(tabId, "Page.enable"),
+    cdp(tabId, "Runtime.enable"),
+    cdp(tabId, "Network.enable"),
+    cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {}),
+  ]);
+}
+
+function cdp(tabId, method, params = {}) {
+  return chrome.debugger.sendCommand({ tabId }, method, params);
+}
+
+export async function detachAll() {
+  for (const tabId of [...attached.keys()]) {
+    attached.delete(tabId);
+    await chrome.debugger.detach({ tabId }).catch(() => {});
+    hideIndicator(tabId, 0);
+  }
+}
+
+export function onTabRemoved(tabId) {
+  attached.delete(tabId);
+  imageScale.delete(tabId);
+}
+
+export function onDebuggerDetach(source) {
+  attached.delete(source.tabId);
+}
+
+export function onDebuggerEvent(source, method, params) {
+  const st = attached.get(source.tabId);
+  if (!st) return;
+  if (method === "Runtime.consoleAPICalled") {
+    const text = (params.args || []).map((a) => a.value ?? a.description ?? a.type).join(" ");
+    pushLimited(st.console, { level: params.type, text, ts: params.timestamp });
+  } else if (method === "Runtime.exceptionThrown") {
+    const d = params.exceptionDetails || {};
+    pushLimited(st.console, { level: "exception", text: d.exception?.description || d.text, ts: params.timestamp });
+  } else if (method === "Network.requestWillBeSent") {
+    st.network.set(params.requestId, { method: params.request.method, url: params.request.url, type: params.type, status: "pending" });
+    if (st.network.size > LOG_LIMIT) st.network.delete(st.network.keys().next().value);
+  } else if (method === "Network.responseReceived") {
+    const r = st.network.get(params.requestId);
+    if (r) r.status = params.response.status;
+  } else if (method === "Network.loadingFailed") {
+    const r = st.network.get(params.requestId);
+    if (r) r.status = `failed (${params.errorText})`;
+  } else if (method === "Page.javascriptDialogOpening") {
+    // Dialogs block the page. Accept alerts, dismiss confirm/prompt, and tell the agent.
+    const accept = params.type === "alert" || params.type === "beforeunload";
+    cdp(source.tabId, "Page.handleJavaScriptDialog", { accept }).catch(() => {});
+    st.dialogs.push(`A ${params.type} dialog ("${String(params.message).slice(0, 200)}") was ${accept ? "accepted" : "dismissed"} automatically.`);
+  }
+}
+
+function pushLimited(arr, item) {
+  arr.push(item);
+  if (arr.length > LOG_LIMIT) arr.shift();
+}
+
+function dialogNotes(tabId) {
+  const st = attached.get(tabId);
+  if (!st?.dialogs.length) return "";
+  const notes = st.dialogs.splice(0).join("\n");
+  return `\n${notes}`;
+}
+
+// ---------- page reader ----------
+async function inPage(tabId, fn, args = []) {
+  const [{ result } = {}] = await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ["content/page-reader.js"],
+  }).then(() =>
+    chrome.scripting.executeScript({ target: { tabId }, func: fn, args }),
+  );
+  return result;
+}
+
+// ---------- indicator ----------
+async function showIndicator(tabId, session) {
+  clearTimeout(busy.get(tabId));
+  busy.delete(tabId);
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["content/indicator.js"] });
+    await chrome.tabs.sendMessage(tabId, { type: "indicator_show", label: chrome.i18n.getMessage("indicatorLabel", [shortLabel(session)]) });
+  } catch {
+    // Pages like chrome:// cannot show it; ignore.
+  }
+}
+
+function hideIndicator(tabId, delayMs = 4000) {
+  clearTimeout(busy.get(tabId));
+  busy.set(
+    tabId,
+    setTimeout(() => {
+      busy.delete(tabId);
+      chrome.tabs.sendMessage(tabId, { type: "indicator_hide" }).catch(() => {});
+    }, delayMs),
+  );
+}
+
+// ---------- screenshots ----------
+async function screenshot(tabId, clip) {
+  await attach(tabId);
+  const tab = await chrome.tabs.get(tabId);
+  // Background tabs do not paint; a tiny screencast keeps frames coming.
+  let screencast = false;
+  if (!tab.active) {
+    await cdp(tabId, "Page.startScreencast", { format: "jpeg", maxWidth: 16, maxHeight: 16, everyNthFrame: 1 }).catch(() => {});
+    screencast = true;
+  }
+  try {
+    const metrics = await cdp(tabId, "Page.getLayoutMetrics");
+    const vv = metrics.cssVisualViewport;
+    const params = { format: "png", captureBeyondViewport: false };
+    if (clip) params.clip = { x: vv.pageX + clip.x, y: vv.pageY + clip.y, width: clip.width, height: clip.height, scale: 1 };
+    const shot = await withTimeout(cdp(tabId, "Page.captureScreenshot", params), 10_000, "Screenshot timed out.");
+    // No fetch(): the extension CSP has connect-src 'none'.
+    const blob = new Blob([Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0))], { type: "image/png" });
+    const bmp = await createImageBitmap(blob);
+    const cssW = clip ? clip.width : vv.clientWidth;
+    const cssH = clip ? clip.height : vv.clientHeight;
+    // Full screenshots: 1 image px = 1 CSS px (or smaller for wide screens).
+    let scale = clip ? bmp.width / cssW : Math.min(1, MAX_IMAGE_WIDTH / cssW);
+    const w = Math.round(cssW * scale);
+    const h = Math.round(cssH * scale);
+    const canvas = new OffscreenCanvas(w, h);
+    canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
+    const out = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 });
+    if (!clip) imageScale.set(tabId, scale);
+    return { data: await blobToBase64(out), width: w, height: h, scale };
+  } finally {
+    if (screencast) cdp(tabId, "Page.stopScreencast").catch(() => {});
+  }
+}
+
+async function blobToBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+function withTimeout(p, ms, msg) {
+  return Promise.race([p, sleep(ms).then(() => Promise.reject(new Error(msg)))]);
+}
+
+// ---------- input ----------
+const MOD_BITS = { alt: 1, option: 1, ctrl: 2, control: 2, cmd: 4, meta: 4, command: 4, shift: 8 };
+function modifierMask(spec) {
+  if (!spec) return 0;
+  return spec.toLowerCase().split(/[+\s]+/).reduce((m, k) => m | (MOD_BITS[k] || 0), 0);
+}
+
+async function targetPoint(tabId, args) {
+  if (args.ref) {
+    const r = await inPage(tabId, (ref) => window.__t3BridgeReader.locate(ref), [args.ref]);
+    if (!r || r.error) throw new Error(r?.error || `Element ${args.ref} not found.`);
+    return { x: r.x, y: r.y };
+  }
+  if (Array.isArray(args.coordinate)) {
+    const s = imageScale.get(tabId) || 1;
+    return { x: args.coordinate[0] / s, y: args.coordinate[1] / s };
+  }
+  throw new Error("Give ref or coordinate.");
+}
+
+async function mouse(tabId, type, x, y, extra = {}) {
+  await cdp(tabId, "Input.dispatchMouseEvent", { type, x, y, ...extra });
+}
+
+async function click(tabId, { x, y }, button, count, modifiers) {
+  await mouse(tabId, "mouseMoved", x, y, { modifiers });
+  for (let i = 1; i <= count; i++) {
+    await mouse(tabId, "mousePressed", x, y, { button, clickCount: i, modifiers });
+    await mouse(tabId, "mouseReleased", x, y, { button, clickCount: i, modifiers });
+  }
+}
+
+async function computer(args, ctx) {
+  const tabId = args.tabId;
+  const tab = await ownedTab(tabId, ctx.session);
+  const denied = await checkPermission(tab.url || tab.pendingUrl, "site", ctx);
+  if (denied) return fail(denied);
+  await attach(tabId);
+  const mods = modifierMask(args.modifiers);
+  const a = args.action;
+
+  switch (a) {
+    case "screenshot": {
+      // Hide the indicator so it does not cover page content in the image.
+      await chrome.tabs.sendMessage(tabId, { type: "indicator_hide", delayMs: 0 }).catch(() => {});
+      await sleep(50);
+      const img = await screenshot(tabId).finally(() => showIndicator(tabId, ctx.session));
+      return {
+        content: [
+          { type: "image", data: img.data, mimeType: "image/jpeg" },
+          { type: "text", text: `Screenshot ${img.width}x${img.height} of tab ${tabId}. Coordinates for clicks use this image.${dialogNotes(tabId)}` },
+        ],
+      };
+    }
+    case "zoom": {
+      const [x0, y0, x1, y1] = args.region || [];
+      if ([x0, y0, x1, y1].some((v) => typeof v !== "number") || x1 <= x0 || y1 <= y0) return fail("zoom needs region [x0, y0, x1, y1].");
+      const s = imageScale.get(tabId) || 1;
+      const img = await screenshot(tabId, { x: x0 / s, y: y0 / s, width: (x1 - x0) / s, height: (y1 - y0) / s });
+      return { content: [{ type: "image", data: img.data, mimeType: "image/jpeg" }] };
+    }
+    case "left_click":
+    case "right_click":
+    case "double_click":
+    case "triple_click": {
+      const p = await targetPoint(tabId, args);
+      const button = a === "right_click" ? "right" : "left";
+      const count = a === "double_click" ? 2 : a === "triple_click" ? 3 : 1;
+      await click(tabId, p, button, count, mods);
+      await sleep(150);
+      return ok(`${a} at (${Math.round(p.x)}, ${Math.round(p.y)})${args.ref ? ` on ${args.ref}` : ""}.${dialogNotes(tabId)}`);
+    }
+    case "hover": {
+      const p = await targetPoint(tabId, args);
+      await mouse(tabId, "mouseMoved", p.x, p.y, { modifiers: mods });
+      return ok(`Hovered at (${Math.round(p.x)}, ${Math.round(p.y)}).`);
+    }
+    case "left_click_drag": {
+      if (!Array.isArray(args.start_coordinate)) return fail("left_click_drag needs start_coordinate and coordinate.");
+      const s = imageScale.get(tabId) || 1;
+      const from = { x: args.start_coordinate[0] / s, y: args.start_coordinate[1] / s };
+      const to = await targetPoint(tabId, args);
+      await mouse(tabId, "mouseMoved", from.x, from.y);
+      await mouse(tabId, "mousePressed", from.x, from.y, { button: "left", clickCount: 1 });
+      for (let i = 1; i <= 10; i++) {
+        await mouse(tabId, "mouseMoved", from.x + ((to.x - from.x) * i) / 10, from.y + ((to.y - from.y) * i) / 10, { button: "left", buttons: 1 });
+      }
+      await mouse(tabId, "mouseReleased", to.x, to.y, { button: "left", clickCount: 1 });
+      return ok("Dragged.");
+    }
+    case "type": {
+      if (typeof args.text !== "string") return fail('type needs "text".');
+      if (args.ref || args.coordinate) await click(tabId, await targetPoint(tabId, args), "left", 1, 0);
+      await cdp(tabId, "Input.insertText", { text: args.text });
+      return ok(`Typed ${args.text.length} characters.${dialogNotes(tabId)}`);
+    }
+    case "key": {
+      if (!args.text) return fail('key needs "text", e.g. "Enter" or "cmd+a".');
+      const repeat = Math.min(Math.max(1, args.repeat || 1), 100);
+      for (let i = 0; i < repeat; i++) await pressKeys((m, p) => cdp(tabId, m, p), args.text);
+      return ok(`Pressed ${args.text}${repeat > 1 ? ` x${repeat}` : ""}.${dialogNotes(tabId)}`);
+    }
+    case "scroll": {
+      const metrics = await cdp(tabId, "Page.getLayoutMetrics");
+      const vv = metrics.cssVisualViewport;
+      const p = args.ref || args.coordinate ? await targetPoint(tabId, args) : { x: vv.clientWidth / 2, y: vv.clientHeight / 2 };
+      const amount = (args.scroll_amount || 3) * 100;
+      const dir = args.scroll_direction || "down";
+      const deltaX = dir === "left" ? -amount : dir === "right" ? amount : 0;
+      const deltaY = dir === "up" ? -amount : dir === "down" ? amount : 0;
+      await mouse(tabId, "mouseWheel", p.x, p.y, { deltaX, deltaY });
+      await sleep(300);
+      return ok(`Scrolled ${dir} by ${amount}px.`);
+    }
+    case "scroll_to": {
+      if (!args.ref) return fail("scroll_to needs ref.");
+      await targetPoint(tabId, args);
+      return ok(`Scrolled ${args.ref} into view.`);
+    }
+    case "wait": {
+      const secs = Math.min(Math.max(0, args.duration ?? 1), 10);
+      await sleep(secs * 1000);
+      return ok(`Waited ${secs} s.`);
+    }
+    default:
+      return fail(`Unknown action: ${a}`);
+  }
+}
+
+// ---------- navigation ----------
+function normalizeUrl(url) {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return url;
+  return `https://${url}`;
+}
+
+function waitForLoad(tabId, timeoutMs = 30_000) {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      resolve();
+    };
+    const listener = (id, info) => {
+      if (id === tabId && info.status === "complete") done();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+}
+
+async function navigate(args, ctx) {
+  const tab = await ownedTab(args.tabId, ctx.session);
+  if (args.url === "back" || args.url === "forward") {
+    const denied = await checkPermission(tab.url, "site", ctx);
+    if (denied) return fail(denied);
+    const loaded = waitForLoad(tab.id);
+    await (args.url === "back" ? chrome.tabs.goBack(tab.id) : chrome.tabs.goForward(tab.id)).catch(() => {});
+    await loaded;
+  } else {
+    const url = normalizeUrl(String(args.url || ""));
+    if (!/^https?:/i.test(url) && url !== "about:blank") return fail("Only http(s) URLs can be opened.");
+    const denied = await checkPermission(url, "site", ctx);
+    if (denied) return fail(denied);
+    const loaded = waitForLoad(tab.id);
+    await chrome.tabs.update(tab.id, { url });
+    await loaded;
+  }
+  const now = await chrome.tabs.get(tab.id);
+  // A redirect may land on a site that was not approved yet.
+  const after = await checkPermission(now.url, "site", ctx);
+  if (after) return fail(`Navigation ended on ${now.url}. ${after}`);
+  return ok(`Tab ${now.id}: ${now.title} - ${now.url}`);
+}
+
+// ---------- tools ----------
+async function readTool(args, ctx, fn, fnArgs) {
+  const tab = await ownedTab(args.tabId, ctx.session);
+  const denied = await checkPermission(tab.url, "site", ctx);
+  if (denied) return fail(denied);
+  if (!/^https?:/i.test(tab.url || "") && !isNeutralUrl(tab.url)) return fail("This page cannot be read by an extension.");
+  return inPage(tab.id, fn, fnArgs);
+}
+
+const HANDLERS = {
+  async tabs_context_mcp(args, ctx) {
+    let gid = await groupFor(ctx.session);
+    if (gid === null) {
+      if (!args.createIfEmpty) return ok("This session has no tabs yet. Call tabs_context_mcp with createIfEmpty: true or tabs_create_mcp.");
+      await createTabInGroup(ctx.session);
+      gid = await groupFor(ctx.session);
+    }
+    const tabs = await chrome.tabs.query({ groupId: gid });
+    return ok(`Tabs in this session's group "${shortLabel(ctx.session)}":\n${describeTabs(tabs)}`);
+  },
+
+  async tabs_create_mcp(args, ctx) {
+    if (args.url) {
+      const denied = await checkPermission(normalizeUrl(args.url), "site", ctx);
+      if (denied) return fail(denied);
+    }
+    const tab = await createTabInGroup(ctx.session, args.url ? normalizeUrl(args.url) : undefined);
+    if (args.url) await waitForLoad(tab.id);
+    const t = await chrome.tabs.get(tab.id);
+    return ok(`Created tab ${t.id}: ${t.url || t.pendingUrl}`);
+  },
+
+  async tabs_close_mcp(args, ctx) {
+    const tab = await ownedTab(args.tabId, ctx.session);
+    await chrome.tabs.remove(tab.id);
+    return ok(`Closed tab ${tab.id}.`);
+  },
+
+  navigate,
+  computer,
+
+  async read_page(args, ctx) {
+    const r = await readTool(args, ctx, (o) => window.__t3BridgeReader.buildTree(o), [
+      { filter: args.filter || "all", maxDepth: args.depth ?? 15, rootRef: args.ref_id, maxChars: args.max_chars ?? 50000, viewportOnly: !!args.viewport_only },
+    ]);
+    if (r?.isError) return r;
+    if (!r || r.error) return fail(r?.error || "Could not read the page.");
+    const v = r.viewport;
+    return ok(
+      `${r.title} - ${r.url}\nViewport ${v.width}x${v.height}, scrollY ${v.scrollY} of ${v.pageHeight}\n\n${r.tree || "(no matching elements)"}${r.truncated ? "\n\n[truncated: use ref_id, depth or filter: interactive]" : ""}${dialogNotes(args.tabId)}`,
+    );
+  },
+
+  async find(args, ctx) {
+    if (!args.query) return fail("find needs query.");
+    const r = await readTool(args, ctx, (q) => window.__t3BridgeReader.find(q, 20), [args.query]);
+    if (r?.isError) return r;
+    return ok(r?.length ? r.join("\n") : `No elements match "${args.query}". Try read_page with filter: interactive.`);
+  },
+
+  async get_page_text(args, ctx) {
+    const r = await readTool(args, ctx, (n) => window.__t3BridgeReader.pageText(n), [args.max_chars ?? 50000]);
+    if (r?.isError) return r;
+    return ok(`${r.title} - ${r.url}\n\n${r.text}${r.truncated ? "\n\n[truncated]" : ""}`);
+  },
+
+  async form_input(args, ctx) {
+    const r = await readTool(args, ctx, (ref, v) => window.__t3BridgeReader.setValue(ref, v), [args.ref, args.value]);
+    if (r?.isError) return r;
+    if (!r || r.error) return fail(r?.error || "Could not set the value.");
+    return ok(`Set ${args.ref}${r.state ? ` (${r.state})` : ""}.`);
+  },
+
+  async read_console_messages(args, ctx) {
+    const tab = await ownedTab(args.tabId, ctx.session);
+    const denied = await checkPermission(tab.url, "site", ctx);
+    if (denied) return fail(denied);
+    const fresh = !attached.has(tab.id);
+    await attach(tab.id);
+    const st = attached.get(tab.id);
+    let list = st.console;
+    if (args.onlyErrors) list = list.filter((m) => m.level === "error" || m.level === "exception");
+    if (args.pattern) {
+      const re = new RegExp(args.pattern, "i");
+      list = list.filter((m) => re.test(m.text));
+    }
+    list = list.slice(-(args.limit || 100));
+    if (args.clear) st.console = [];
+    const head = fresh ? "Started collecting console messages now; reload or repeat the action, then call again.\n" : "";
+    return ok(head + (list.length ? list.map((m) => `[${m.level}] ${m.text}`).join("\n") : "No console messages."));
+  },
+
+  async read_network_requests(args, ctx) {
+    const tab = await ownedTab(args.tabId, ctx.session);
+    const denied = await checkPermission(tab.url, "site", ctx);
+    if (denied) return fail(denied);
+    const fresh = !attached.has(tab.id);
+    await attach(tab.id);
+    const st = attached.get(tab.id);
+    let list = [...st.network.values()];
+    if (args.urlPattern) list = list.filter((r) => r.url.includes(args.urlPattern));
+    list = list.slice(-(args.limit || 100));
+    if (args.clear) st.network.clear();
+    const head = fresh ? "Started collecting network requests now; reload or repeat the action, then call again.\n" : "";
+    return ok(head + (list.length ? list.map((r) => `${r.method} ${r.status} ${r.type || ""} ${r.url.slice(0, 300)}`).join("\n") : "No requests."));
+  },
+
+  async resize_window(args, ctx) {
+    const tab = await ownedTab(args.tabId, ctx.session);
+    const w = Math.round(args.width);
+    const h = Math.round(args.height);
+    if (!(w >= 200 && h >= 200)) return fail("width and height must be at least 200.");
+    await chrome.windows.update(tab.windowId, { width: w, height: h, state: "normal" });
+    imageScale.delete(tab.id);
+    return ok(`Window resized to ${w}x${h}.`);
+  },
+
+  async javascript_tool(args, ctx) {
+    const tab = await ownedTab(args.tabId, ctx.session);
+    const site = await checkPermission(tab.url, "site", ctx);
+    if (site) return fail(site);
+    const denied = await checkPermission(tab.url, "js", ctx);
+    if (denied) return fail(denied);
+    await attach(tab.id);
+    const res = await cdp(tab.id, "Runtime.evaluate", {
+      expression: String(args.text || ""),
+      replMode: true,
+      awaitPromise: true,
+      returnByValue: true,
+      userGesture: true,
+      timeout: 30_000,
+    });
+    if (res.exceptionDetails) return fail(`Error: ${res.exceptionDetails.exception?.description || res.exceptionDetails.text}`);
+    let out;
+    try {
+      out = res.result.value === undefined ? String(res.result.description ?? res.result.type) : JSON.stringify(res.result.value, null, 2);
+    } catch {
+      out = String(res.result.description);
+    }
+    return ok((out || "undefined").slice(0, 20000));
+  },
+
+  async browser_batch(args, ctx) {
+    const content = [];
+    for (const [i, step] of (args.actions || []).entries()) {
+      if (step.name === "browser_batch") return fail("browser_batch cannot be nested.");
+      const res = await executeTool(step.name, step.input || {}, ctx);
+      content.push({ type: "text", text: `#${i + 1} ${step.name}:` }, ...res.content);
+      if (res.isError) return { isError: true, content };
+    }
+    return { content };
+  },
+};
+
+export async function executeTool(name, args, ctx) {
+  const handler = HANDLERS[name];
+  if (!handler) return fail(`Unknown tool: ${name}`);
+  if (settings.paused) {
+    return fail("The user stopped browser control in Chrome. Ask the user to resume it in the T3 Chrome Bridge popup.");
+  }
+  const tabId = typeof args.tabId === "number" ? args.tabId : null;
+  let showsIndicator = false;
+  if (tabId !== null && name !== "tabs_close_mcp" && name !== "browser_batch") {
+    showsIndicator = await ownedTab(tabId, ctx.session).then(() => true, () => false);
+    if (showsIndicator) await showIndicator(tabId, ctx.session);
+  }
+  try {
+    return await handler(args, ctx);
+  } catch (err) {
+    return fail(String(err?.message || err));
+  } finally {
+    if (showsIndicator) hideIndicator(tabId);
+  }
+}
