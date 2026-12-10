@@ -100,5 +100,58 @@
   },
   "approveTimeout": {
     "message": "No answer within 2 minutes counts as Deny."
+  },
+  "shareTitle": {
+    "message": "Share a tab with the agent"
+  },
+  "shareBody": {
+    "message": "An agent in T3 Code ($P1$) asks for access to one of your open tabs. The selected tab joins the agent's tab group, and the agent can read it and act on it.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "shareReason": {
+    "message": "Reason given by the agent: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "shareButton": {
+    "message": "Share selected tab"
+  },
+  "shareNoTabs": {
+    "message": "No tabs to share."
+  },
+  "shareCurrent": {
+    "message": "current"
+  },
+  "popupShareHeading": {
+    "message": "Share the current tab with an agent"
+  },
+  "popupShareUnsupported": {
+    "message": "This page cannot be shared."
+  },
+  "popupShareNoSessions": {
+    "message": "No active agents. Ask an agent in T3 Code to work in Chrome, or to use a tab you have open."
+  },
+  "popupShareTo": {
+    "message": "Share with $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupShared": {
+    "message": "Shared with $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
   }
 }

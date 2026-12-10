@@ -100,5 +100,58 @@
   },
   "approveTimeout": {
     "message": "Brak odpowiedzi w ciągu 2 minut oznacza odmowę."
+  },
+  "shareTitle": {
+    "message": "Udostępnij kartę agentowi"
+  },
+  "shareBody": {
+    "message": "Agent w T3 Code ($P1$) prosi o dostęp do jednej z Twoich otwartych kart. Wybrana karta trafi do grupy kart agenta, a agent będzie mógł ją odczytywać i wykonywać na niej działania.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "shareReason": {
+    "message": "Powód podany przez agenta: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "shareButton": {
+    "message": "Udostępnij wybraną kartę"
+  },
+  "shareNoTabs": {
+    "message": "Brak kart do udostępnienia."
+  },
+  "shareCurrent": {
+    "message": "bieżąca"
+  },
+  "popupShareHeading": {
+    "message": "Udostępnij bieżącą kartę agentowi"
+  },
+  "popupShareUnsupported": {
+    "message": "Tej strony nie można udostępnić."
+  },
+  "popupShareNoSessions": {
+    "message": "Brak aktywnych agentów. Poproś agenta w T3 Code o pracę w Chrome albo o dostęp do otwartej karty."
+  },
+  "popupShareTo": {
+    "message": "Udostępnij: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupShared": {
+    "message": "Udostępniono: $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
   }
 }

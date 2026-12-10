@@ -17,11 +17,13 @@ agent w T3 Code (Claude / Codex / OpenCode)
 - Bez zależności npm i bez portu TCP. Rozszerzenie ma `connect-src 'none'`, więc nie wysyła niczego do sieci.
 - Każdy wątek T3 (`T3CODE_THREAD_ID`) dostaje własną grupę kart „T3 xxxxxx” i może używać tylko kart z tej grupy.
 - Nazwy i parametry narzędzi są takie jak w Claude in Chrome.
+- Kartę, którą masz już otwartą, udostępniasz na dwa sposoby: agent prosi o nią (`request_user_tab`, okno wyboru karty) albo sam klikasz w okienku rozszerzenia „Udostępnij: T3 xxxxxx”. Wybór karty oznacza zgodę na jej witrynę w tej sesji. Żeby odebrać kartę, wyciągnij ją z grupy.
 
 | Narzędzie | Działanie |
 |---|---|
 | `browser_status` | Czy Chrome i rozszerzenie są połączone |
 | `tabs_context_mcp`, `tabs_create_mcp`, `tabs_close_mcp` | Karty w grupie sesji |
+| `request_user_tab` | Prosi o kartę, którą masz już otwartą: w Chrome otwiera się lista kart, wybrana dołącza do grupy agenta |
 | `navigate` | Adres URL, `back`, `forward` |
 | `read_page`, `find`, `get_page_text` | Drzewo dostępności z `ref_N`, wyszukiwanie elementów, tekst strony |
 | `form_input` | Pola tekstowe, listy wyboru, pola wyboru |
@@ -73,7 +75,7 @@ Odinstalowanie: `node scripts/install.mjs --uninstall`, usuń rozszerzenie i wpi
 ## Testy
 
 - `npm test`: przekaźnik MCP → gniazdo → host → atrapa rozszerzenia, kontrola uprawnień katalogu.
-- `npm run test:e2e`: prawdziwy Chrome for Testing (z pamięci podręcznej Playwright) na tymczasowym profilu, z rozszerzeniem i hostem. 16 kroków: zgoda, odmowa, drzewo i maskowanie hasła, formularz, kliknięcie, konsola, zrzut karty w tle, nawigacja, blokada cudzych kart, `browser_batch`. Nie dotyka profilu Chrome użytkownika.
+- `npm run test:e2e`: prawdziwy Chrome for Testing (z pamięci podręcznej Playwright) na tymczasowym profilu, z rozszerzeniem i hostem. 18 kroków: zgoda, odmowa, udostępnienie i odmowa udostępnienia karty, drzewo i maskowanie hasła, formularz, kliknięcie, konsola, zrzut karty w tle, nawigacja, blokada cudzych kart, `browser_batch`. Nie dotyka profilu Chrome użytkownika.
 
 ## Ograniczenia
 

@@ -24,6 +24,13 @@ const pendingApprovals = new Map(); // approvalId -> { resolve, key }
 const inflight = new Map(); // `${session}|${key}` -> Promise<boolean>
 const APPROVAL_TIMEOUT_MS = 120_000;
 
+// The user shared a tab with this session: its site counts as approved for it.
+export function grantSession(session, host) {
+  if (!host) return;
+  if (!sessionGrants.has(session)) sessionGrants.set(session, new Set());
+  sessionGrants.get(session).add(host);
+}
+
 export function hostOf(url) {
   try {
     const u = new URL(url);

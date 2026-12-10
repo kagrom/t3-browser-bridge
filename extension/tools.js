@@ -1,6 +1,6 @@
 // Tool implementations. Input goes through the Chrome DevTools Protocol
 // (chrome.debugger), page reading through the page-reader content script.
-import { checkPermission, isNeutralUrl, settings } from "./settings.js";
+import { checkPermission, isNeutralUrl, settings, grantSession, hostOf, isBlocked } from "./settings.js";
 import { pressKeys } from "./keys.js";
 
 const GROUP_COLOR = "purple";
@@ -58,6 +58,88 @@ async function createTabInGroup(session, url) {
   }
   return tab;
 }
+
+// ---------- sharing a tab the user already has open ----------
+// Moves the tab into the session's group (creating the group around it if
+// needed) and approves its site for this session: the user picked it.
+export async function adoptTab(session, tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  if (isBlocked(tab.url || "")) throw new Error(`The user blocked ${hostOf(tab.url)} in T3 Chrome Bridge.`);
+  const gid = await groupFor(session);
+  if (gid !== null) {
+    await chrome.tabs.group({ tabIds: [tabId], groupId: gid });
+  } else {
+    const newGid = await chrome.tabs.group({ tabIds: [tabId] });
+    await chrome.tabGroups.update(newGid, { title: shortLabel(session), color: GROUP_COLOR, collapsed: false });
+    sessionGroups.set(session, newGid);
+    await saveGroups();
+  }
+  grantSession(session, hostOf(tab.url || ""));
+  return chrome.tabs.get(tabId);
+}
+
+// Sessions that currently have a tab group (for the popup's "share" list).
+export async function listSessions() {
+  await loadGroups();
+  const out = [];
+  for (const [session, gid] of sessionGroups) {
+    try {
+      const g = await chrome.tabGroups.get(gid);
+      out.push({ session, label: g.title || shortLabel(session) });
+    } catch {}
+  }
+  return out;
+}
+
+const pendingShares = new Map(); // requestId -> finish(tabId | null)
+const SHARE_TIMEOUT_MS = 120_000;
+
+function requestUserTab(ctx, reason) {
+  const id = crypto.randomUUID();
+  const params = new URLSearchParams({ id, client: ctx.client || "", reason: String(reason || "").slice(0, 200) });
+  return new Promise((resolve) => {
+    let winId = null;
+    const timer = setTimeout(() => finish(null), SHARE_TIMEOUT_MS);
+    const onClosed = (wid) => {
+      if (wid === winId) finish(null);
+    };
+    function finish(tabId) {
+      if (!pendingShares.has(id)) return;
+      pendingShares.delete(id);
+      clearTimeout(timer);
+      chrome.windows.onRemoved.removeListener(onClosed);
+      if (winId !== null) chrome.windows.remove(winId).catch(() => {});
+      resolve(tabId);
+    }
+    pendingShares.set(id, finish);
+    chrome.windows.onRemoved.addListener(onClosed);
+    chrome.windows
+      .create({ url: chrome.runtime.getURL(`share.html?${params}`), type: "popup", width: 520, height: 560, focused: true })
+      .then((win) => {
+        winId = win.id;
+        if (!pendingShares.has(id)) chrome.windows.remove(win.id).catch(() => {});
+      })
+      .catch(() => finish(null));
+  });
+}
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === "share_decision") {
+    pendingShares.get(msg.id)?.(typeof msg.tabId === "number" ? msg.tabId : null);
+    return;
+  }
+  if (msg?.type === "list_sessions") {
+    listSessions().then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "share_tab_with_session") {
+    adoptTab(msg.session, msg.tabId).then(
+      () => sendResponse({ ok: true }),
+      (err) => sendResponse({ ok: false, error: String(err?.message || err) }),
+    );
+    return true;
+  }
+});
 
 async function ownedTab(tabId, session) {
   if (typeof tabId !== "number") throw new Error("tabId is required. Call tabs_context_mcp first.");
@@ -417,7 +499,7 @@ const HANDLERS = {
   async tabs_context_mcp(args, ctx) {
     let gid = await groupFor(ctx.session);
     if (gid === null) {
-      if (!args.createIfEmpty) return ok("This session has no tabs yet. Call tabs_context_mcp with createIfEmpty: true or tabs_create_mcp.");
+      if (!args.createIfEmpty) return ok("This session has no tabs yet. Call tabs_context_mcp with createIfEmpty: true or tabs_create_mcp, or request_user_tab to work in a tab the user already has open.");
       await createTabInGroup(ctx.session);
       gid = await groupFor(ctx.session);
     }
@@ -434,6 +516,20 @@ const HANDLERS = {
     if (args.url) await waitForLoad(tab.id);
     const t = await chrome.tabs.get(tab.id);
     return ok(`Created tab ${t.id}: ${t.url || t.pendingUrl}`);
+  },
+
+  async request_user_tab(args, ctx) {
+    const tabId = await requestUserTab(ctx, args.reason);
+    if (tabId === null) {
+      return fail("The user did not share a tab. Do not attempt workarounds; ask the user how to proceed.");
+    }
+    let tab;
+    try {
+      tab = await adoptTab(ctx.session, tabId);
+    } catch (err) {
+      return fail(String(err?.message || err));
+    }
+    return ok(`The user shared tab ${tab.id}: ${tab.title} - ${tab.url}\nIt is now in this session's group; use tabId ${tab.id}. The user is looking at this tab, so act carefully and do not navigate away unless asked.`);
   },
 
   async tabs_close_mcp(args, ctx) {

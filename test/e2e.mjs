@@ -17,6 +17,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A failed step can leave a tool call pending; its later timeout must not crash the run.
+process.on("unhandledRejection", () => {});
 
 function findChrome() {
   if (process.argv[2]) return process.argv[2];
@@ -308,6 +310,66 @@ try {
     const r = await pending;
     assert.equal(r.isError, true);
     assert.match(textOf(r), /explicitly declined/);
+  });
+  await step("request_user_tab: the user picks an open tab, the agent can use it", async () => {
+    // A tab the "user" opened, outside any agent group, on a not yet approved host.
+    const userUrl = `http://localhost:${server.address().port}/?user-tab`;
+    await fetch(`http://127.0.0.1:${devtoolsPort}/json/new?${encodeURIComponent(userUrl)}`, { method: "PUT" });
+    await sleep(800);
+    const pending = tool("request_user_tab", { reason: "to fill in the order form" });
+    let picker;
+    for (let i = 0; i < 100 && !picker; i++) {
+      const targets = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)).json();
+      picker = targets.find((x) => x.url.includes("/share.html"));
+      if (!picker) await sleep(100);
+    }
+    assert.ok(picker, "tab picker did not open");
+    assert.equal(new URL(picker.url).searchParams.get("reason"), "to fill in the order form");
+    const ws = new WebSocket(picker.webSocketDebuggerUrl);
+    await new Promise((r) => ws.addEventListener("open", r));
+    const done = new Promise((r) => ws.addEventListener("message", (e) => JSON.parse(e.data).id === 1 && r(JSON.parse(e.data))));
+    const expression = `new Promise((resolve) => {
+      const go = () => {
+        const label = [...document.querySelectorAll("ul.tabs label")].find((l) => l.textContent.includes("?user-tab"));
+        if (!label) return setTimeout(go, 50);
+        label.querySelector("input").click();
+        document.getElementById("share").click();
+        resolve(true);
+      };
+      go();
+    })`;
+    ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true } }));
+    await Promise.race([done, sleep(5000)]);
+    ws.close();
+    const r = await pending;
+    assert.ok(!r.isError, textOf(r));
+    const sharedId = Number(textOf(r).match(/shared tab (\d+)/)[1]);
+    // No second approval: picking the tab approves its site for this session.
+    const page = await tool("read_page", { tabId: sharedId, filter: "interactive" });
+    assert.ok(!page.isError, textOf(page));
+    assert.match(textOf(page), /Submit order/);
+    const ctx = await tool("tabs_context_mcp", {});
+    assert.match(textOf(ctx), new RegExp(`tabId ${sharedId}`));
+  });
+
+  await step("request_user_tab: the user declines", async () => {
+    const pending = tool("request_user_tab", {});
+    for (let i = 0; i < 100; i++) {
+      const targets = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)).json();
+      const p = targets.find((x) => x.url.includes("/share.html"));
+      if (p) {
+        const ws = new WebSocket(p.webSocketDebuggerUrl);
+        await new Promise((r) => ws.addEventListener("open", r));
+        ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `new Promise(r => { const go = () => { const b = document.getElementById("deny"); if (b && b.textContent) { b.click(); r(1); } else setTimeout(go, 50); }; go(); })`, awaitPromise: true } }));
+        await sleep(500);
+        ws.close();
+        break;
+      }
+      await sleep(100);
+    }
+    const r = await pending;
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /did not share a tab/);
   });
 } catch (err) {
   results.push(`ABORT ${err.message}`);

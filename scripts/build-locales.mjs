@@ -34,6 +34,17 @@ const en = {
   approveAlways: "Always allow on this site",
   approveDeny: "Deny",
   approveTimeout: "No answer within 2 minutes counts as Deny.",
+  shareTitle: "Share a tab with the agent",
+  shareBody: "An agent in T3 Code ($1) asks for access to one of your open tabs. The selected tab joins the agent's tab group, and the agent can read it and act on it.",
+  shareReason: "Reason given by the agent: $1",
+  shareButton: "Share selected tab",
+  shareNoTabs: "No tabs to share.",
+  shareCurrent: "current",
+  popupShareHeading: "Share the current tab with an agent",
+  popupShareUnsupported: "This page cannot be shared.",
+  popupShareNoSessions: "No active agents. Ask an agent in T3 Code to work in Chrome, or to use a tab you have open.",
+  popupShareTo: "Share with $1",
+  popupShared: "Shared with $1.",
 };
 
 const pl = {
@@ -64,6 +75,17 @@ const pl = {
   approveAlways: "Zawsze zezwalaj na tej witrynie",
   approveDeny: "Odmów",
   approveTimeout: "Brak odpowiedzi w ciągu 2 minut oznacza odmowę.",
+  shareTitle: "Udostępnij kartę agentowi",
+  shareBody: "Agent w T3 Code ($1) prosi o dostęp do jednej z Twoich otwartych kart. Wybrana karta trafi do grupy kart agenta, a agent będzie mógł ją odczytywać i wykonywać na niej działania.",
+  shareReason: "Powód podany przez agenta: $1",
+  shareButton: "Udostępnij wybraną kartę",
+  shareNoTabs: "Brak kart do udostępnienia.",
+  shareCurrent: "bieżąca",
+  popupShareHeading: "Udostępnij bieżącą kartę agentowi",
+  popupShareUnsupported: "Tej strony nie można udostępnić.",
+  popupShareNoSessions: "Brak aktywnych agentów. Poproś agenta w T3 Code o pracę w Chrome albo o dostęp do otwartej karty.",
+  popupShareTo: "Udostępnij: $1",
+  popupShared: "Udostępniono: $1.",
 };
 
 function toChrome(obj) {

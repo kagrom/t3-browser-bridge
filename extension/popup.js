@@ -42,6 +42,33 @@ async function render() {
   }
 }
 
+// Share the tab the popup was opened from with an agent session that has a group.
+async function renderShare() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const box = $("shareSessions");
+  box.replaceChildren();
+  $("shareMsg").textContent = "";
+  if (!tab || !/^https?:/.test(tab.url || "")) {
+    $("shareTab").textContent = t("popupShareUnsupported");
+    return;
+  }
+  $("shareTab").textContent = tab.title || tab.url;
+  const sessions = (await chrome.runtime.sendMessage({ type: "list_sessions" }).catch(() => [])) || [];
+  if (!sessions.length) {
+    $("shareMsg").textContent = t("popupShareNoSessions");
+    return;
+  }
+  for (const s of sessions) {
+    const b = document.createElement("button");
+    b.textContent = t("popupShareTo", [s.label]);
+    b.addEventListener("click", async () => {
+      const r = await chrome.runtime.sendMessage({ type: "share_tab_with_session", session: s.session, tabId: tab.id });
+      $("shareMsg").textContent = r?.ok ? t("popupShared", [s.label]) : r?.error || "Error";
+    });
+    box.append(b);
+  }
+}
+
 $("stop").addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "user_stop" }).catch(() => {});
   setTimeout(render, 200);
@@ -62,3 +89,4 @@ $("save").addEventListener("click", async () => {
 });
 
 render();
+renderShare();

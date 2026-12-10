@@ -15,7 +15,7 @@ const SERVER_INFO = { name: "t3-chrome", version: "0.1.0" };
 const SESSION = process.env.T3CODE_THREAD_ID
   ? `t3-${process.env.T3CODE_THREAD_ID}`
   : `mcp-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
-const TOOL_TIMEOUT_MS = Number(process.env.T3_CHROME_TIMEOUT_MS || 120_000);
+const TOOL_TIMEOUT_MS = Number(process.env.T3_CHROME_TIMEOUT_MS || 150_000);
 let clientName = "unknown";
 
 // ---------- connection to the native host ----------

@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>T3 Chrome Bridge</title>
+  <link rel="stylesheet" href="ui.css">
+  <style>
+    body { padding: 20px; display: flex; flex-direction: column; height: 100vh; }
+    .reason { font-style: italic; }
+    ul.tabs { list-style: none; margin: 8px 0; padding: 0; overflow-y: auto; flex: 1; border: 1px solid var(--border); border-radius: 6px; }
+    ul.tabs li label { display: flex; gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer; border-bottom: 1px solid var(--border); }
+    ul.tabs li:last-child label { border-bottom: 0; }
+    ul.tabs li label:hover { background: var(--field); }
+    .t { min-width: 0; }
+    .t strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .t span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+    .badge { font-size: 11px; color: var(--accent); font-weight: 600; margin-left: 4px; }
+    .actions { display: flex; gap: 8px; margin: 10px 0 6px; }
+    .actions button { flex: 1; padding: 9px 12px; }
+  </style>
+</head>
+<body>
+  <h1 data-i18n="shareTitle"></h1>
+  <p id="body"></p>
+  <p class="reason muted" id="reason" hidden></p>
+  <ul class="tabs" id="tabs" role="radiogroup"></ul>
+  <div class="actions">
+    <button class="primary" id="share" data-i18n="shareButton" disabled></button>
+    <button class="danger" id="deny" data-i18n="approveDeny"></button>
+  </div>
+  <p class="muted" data-i18n="approveTimeout"></p>
+  <script src="share.js"></script>
+</body>
+</html>
