@@ -120,6 +120,7 @@ const server = net.createServer((sock) => {
           tool: msg.tool,
           args: msg.args || {},
           session: msg.session || `client-${clientId}`,
+          sessionName: typeof msg.sessionName === "string" ? msg.sessionName.slice(0, 80) : "",
           client: msg.client || "unknown",
         });
         if (!ok) {

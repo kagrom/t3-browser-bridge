@@ -37,10 +37,21 @@ test("refuses credential files, also through a symlink", () => {
   assert.throws(() => resolveUploadPaths([link]), /credential/);
 });
 
+test("prepareArgs marks credential files for the extension to decide", () => {
+  const ok = put("ok.txt");
+  const env = put(".env");
+  const out = prepareArgs("file_upload", { tabId: 1, paths: [ok, env], sensitivePaths: [] });
+  assert.deepEqual(out.paths, [ok, env]);
+  assert.deepEqual(out.sensitivePaths, [env]);
+  assert.deepEqual(prepareArgs("file_upload", { paths: [ok], sensitivePaths: ["x"] }).sensitivePaths, []);
+});
+
 test("prepareArgs checks file_upload steps inside browser_batch", () => {
   const ok = put("ok.txt");
   const out = prepareArgs("browser_batch", { actions: [{ name: "computer", input: { action: "wait" } }, { name: "file_upload", input: { tabId: 1, paths: [ok] } }] });
   assert.deepEqual(out.actions[1].input.paths, [ok]);
-  assert.throws(() => prepareArgs("browser_batch", { actions: [{ name: "file_upload", input: { paths: [path.join(dir, ".env")] } }] }), /step #1/);
+  assert.deepEqual(out.actions[1].input.sensitivePaths, []);
+  assert.deepEqual(prepareArgs("browser_batch", { actions: [{ name: "file_upload", input: { paths: [put(".env")] } }] }).actions[0].input.sensitivePaths, [path.join(dir, ".env")]);
+  assert.throws(() => prepareArgs("browser_batch", { actions: [{ name: "file_upload", input: { paths: [path.join(dir, "nope")] } }] }), /step #1/);
   assert.deepEqual(prepareArgs("navigate", { url: "x" }), { url: "x" });
 });

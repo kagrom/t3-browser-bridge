@@ -93,6 +93,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "t3cb-e2e-"));
 const udd = path.join(tmp, "profile");
 const extDir = path.join(tmp, "extension");
 const bridgeDir = path.join(tmp, "bridge");
+// Stand-in for the T3 CLI: prints the thread title once the test writes it.
+const titleFile = path.join(tmp, "thread.json");
+const fakeT3 = path.join(tmp, "fake-t3");
+fs.writeFileSync(fakeT3, `#!/bin/sh\n[ -f "${titleFile}" ] && cat "${titleFile}" || exit 1\n`, { mode: 0o755 });
 fs.cpSync(path.join(ROOT, "extension"), extDir, { recursive: true });
 
 const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -139,7 +143,7 @@ chrome.stderr.on("data", (d) => {
 
 // ---------- MCP client ----------
 const mcp = spawn(process.execPath, [path.join(ROOT, "mcp/server.mjs")], {
-  env: { ...process.env, T3_CHROME_BRIDGE_DIR: bridgeDir, T3CODE_THREAD_ID: "e2e-thread" },
+  env: { ...process.env, T3_CHROME_BRIDGE_DIR: bridgeDir, T3CODE_THREAD_ID: "e2e-thread", T3CODE_CLI_PATH: fakeT3, T3_CHROME_TITLE_REFRESH_MS: "0" },
   stdio: ["pipe", "pipe", "inherit"],
 });
 const responses = new Map();
@@ -193,6 +197,42 @@ async function approvePopup(button = "once") {
   }
   throw new Error("approval popup did not appear");
 }
+
+// Change the extension's settings like the popup does (chrome.storage.local in the service worker).
+async function setExtensionSettings(values) {
+  const targets = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)).json();
+  const sw = targets.find((x) => x.type === "service_worker" && x.url.startsWith(`chrome-extension://${extId}/`));
+  if (!sw) throw new Error("extension service worker target not found");
+  const ws = new WebSocket(sw.webSocketDebuggerUrl);
+  await new Promise((r) => ws.addEventListener("open", r));
+  const done = new Promise((r) => ws.addEventListener("message", (e) => JSON.parse(e.data).id === 1 && r(JSON.parse(e.data))));
+  ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `chrome.storage.local.set(${JSON.stringify(values)}).then(() => true)`, awaitPromise: true } }));
+  const res = await Promise.race([done, sleep(5000).then(() => null)]);
+  ws.close();
+  if (!res?.result?.result?.value) throw new Error(`could not change settings: ${JSON.stringify(res)}`);
+  await sleep(100); // storage.onChanged reaches settings.js
+}
+
+// Evaluate an expression in an extension page or the service worker.
+async function evalIn(match, expression) {
+  let target;
+  for (let i = 0; i < 50 && !target; i++) {
+    const targets = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)).json();
+    target = targets.find(match);
+    if (!target) await sleep(100);
+  }
+  if (!target) throw new Error("target not found");
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r) => ws.addEventListener("open", r));
+  const done = new Promise((r) => ws.addEventListener("message", (e) => JSON.parse(e.data).id === 1 && r(JSON.parse(e.data))));
+  ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
+  const res = await Promise.race([done, sleep(10_000).then(() => null)]);
+  ws.close();
+  if (res?.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.exception?.description || "evaluation failed");
+  return res?.result?.result?.value;
+}
+const inWorker = (expression) => evalIn((x) => x.type === "service_worker" && x.url.startsWith(`chrome-extension://${extId}/`), expression);
+const inPopup = (expression) => evalIn((x) => x.url === `chrome-extension://${extId}/popup.html`, expression);
 
 const results = [];
 async function step(name, fn) {
@@ -343,7 +383,7 @@ try {
     assert.match(up, /button "Select video"/);
   });
 
-  await step("file_upload: refuses missing and credential files before Chrome", async () => {
+  await step("file_upload: refuses missing files (server) and credential files (extension)", async () => {
     const r1 = await tool("file_upload", { tabId, paths: [path.join(files, "nope.mp4")] });
     assert.equal(r1.isError, true);
     assert.match(textOf(r1), /File not found/);
@@ -402,10 +442,10 @@ try {
     assert.equal(log.match(/doc:/g).length, 1, "drop must not fall back to an unrelated input");
   });
 
-  await step("file_upload inside browser_batch validates paths", async () => {
+  await step("file_upload inside browser_batch refuses credential files", async () => {
     const r = await tool("browser_batch", { actions: [{ name: "file_upload", input: { tabId, paths: [env] } }] });
     assert.equal(r.isError, true);
-    assert.match(textOf(r), /step #1: Refused/);
+    assert.match(textOf(r), /#1 file_upload:\nRefused .*credential/);
   });
 
   await step("tabs_create_mcp and tabs_close_mcp", async () => {
@@ -414,6 +454,41 @@ try {
     const id = Number(textOf(r).match(/tab (\d+)/)[1]);
     const c = await tool("tabs_close_mcp", { tabId: id });
     assert.ok(!c.isError, textOf(c));
+  });
+
+  await step("full access: other tabs, no prompts, JavaScript, unmasked fields, key files", async () => {
+    // A tab the "user" opened outside the agent's group, on a host this session never approved.
+    const outsideUrl = `http://localhost:${server.address().port}/?full-access`;
+    const target = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/new?${encodeURIComponent(outsideUrl)}`, { method: "PUT" })).json();
+    await sleep(800);
+    try {
+      await setExtensionSettings({ mode: "full" });
+      const ctx = textOf(await tool("tabs_context_mcp", {}));
+      assert.match(ctx, /Full access is on/);
+      const outsideId = Number(ctx.match(/tabId (\d+)[^\n]*\?full-access/)?.[1]);
+      assert.ok(outsideId, ctx);
+      // No approval popup: a prompt would leave this call waiting until the step times out.
+      const page = await tool("read_page", { tabId: outsideId });
+      assert.ok(!page.isError, textOf(page));
+      assert.match(textOf(page), /value="hunter2"/);
+      const js = await tool("javascript_tool", { tabId: outsideId, text: "document.title" });
+      assert.ok(!js.isError, textOf(js));
+      assert.match(textOf(js), /Bridge test page/);
+      const upload = await tool("file_upload", { tabId, paths: [env], ref: upRef(/textbox "Attachment" \[(ref_\d+)\]/) });
+      assert.ok(!upload.isError, textOf(upload));
+      assert.match(await pageLog(), /doc:\.env\/8/);
+
+      await setExtensionSettings({ mode: "ask" });
+      const back = await tool("read_page", { tabId: outsideId });
+      assert.equal(back.isError, true);
+      assert.match(textOf(back), /not in this session's tab group/);
+      const ctx2 = textOf(await tool("tabs_context_mcp", {}));
+      assert.ok(!/Full access/.test(ctx2), ctx2);
+    } finally {
+      await setExtensionSettings({ mode: "ask" }).catch(() => {});
+      await fetch(`http://127.0.0.1:${devtoolsPort}/json/close/${target.id}`).catch(() => {});
+      await sleep(300);
+    }
   });
 
   await step("denied site returns a no-workaround message", async () => {
@@ -482,6 +557,40 @@ try {
     const r = await pending;
     assert.equal(r.isError, true);
     assert.match(textOf(r), /did not share a tab/);
+  });
+
+  await step("session name: the T3 thread title names the tab group", async () => {
+    fs.writeFileSync(titleFile, JSON.stringify({ thread: { title: "E2E:  nazwa   sesji" } }));
+    const r = await tool("tabs_context_mcp", {});
+    assert.match(textOf(r), /group "e2e · E2E: nazwa sesji"/);
+    const titles = await inWorker(`chrome.tabGroups.query({}).then((g) => g.map((x) => x.title))`);
+    assert.ok(titles.includes("e2e · E2E: nazwa sesji"), JSON.stringify(titles));
+  });
+
+  await step("session name: renaming the tab group in Chrome renames the session", async () => {
+    await inWorker(`chrome.tabGroups.query({}).then((g) => chrome.tabGroups.update(g.find((x) => x.title.startsWith("e2e · ")).id, { title: "e2e · Moja nazwa" }))`);
+    await sleep(300);
+    const r = await tool("tabs_context_mcp", {});
+    assert.match(textOf(r), /group "e2e · Moja nazwa"/);
+    const names = await inWorker(`chrome.storage.local.get("sessionNames").then((s) => s.sessionNames)`);
+    assert.equal(names["t3-e2e-thread"]?.name, "Moja nazwa");
+  });
+
+  await step("popup: lists the session, renames it, releases its tabs", async () => {
+    await fetch(`http://127.0.0.1:${devtoolsPort}/json/new?${encodeURIComponent(`chrome-extension://${extId}/popup.html`)}`, { method: "PUT" });
+    const shown = await inPopup(`new Promise((r) => { const go = () => { const n = document.querySelector(".session .name"); n && n.textContent ? r({ name: n.textContent, client: document.querySelector(".session .client").textContent, meta: document.querySelector(".session-meta").textContent, status: document.getElementById("status").textContent }) : setTimeout(go, 50); }; go(); })`);
+    assert.equal(shown.name, "Moja nazwa");
+    assert.equal(shown.client, "e2e");
+    assert.match(shown.meta, /tabs_context_mcp/);
+    // Rename through the form; an empty name brings back the T3 thread title.
+    await inPopup(`(() => { const li = document.querySelector(".session"); li.querySelector(".rename").click(); li.querySelector(".rename-input").value = ""; li.querySelector(".rename-form").requestSubmit(); return true; })()`);
+    await sleep(500);
+    let r = await tool("tabs_context_mcp", {});
+    assert.match(textOf(r), /group "e2e · E2E: nazwa sesji"/);
+    await inPopup(`new Promise((r) => { const go = () => { const b = document.querySelector(".session .release"); b && !b.hidden ? (b.click(), r(true)) : setTimeout(go, 50); }; go(); })`);
+    await sleep(500);
+    r = await tool("tabs_context_mcp", {});
+    assert.match(textOf(r), /This session has no tabs yet/);
   });
 } catch (err) {
   results.push(`ABORT ${err.message}`);

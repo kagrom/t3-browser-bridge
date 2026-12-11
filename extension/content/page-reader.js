@@ -130,14 +130,15 @@
     return !!sec && sec !== "none";
   }
 
-  function stateOf(el) {
+  // reveal: full access is on, so sensitive values are shown as they are.
+  function stateOf(el, reveal = false) {
     const parts = [];
     const tag = el.tagName.toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select") {
       const t = (el.getAttribute("type") || "").toLowerCase();
       if (t) parts.push(`type=${t}`);
       if (t === "checkbox" || t === "radio") parts.push(el.checked ? "checked" : "unchecked");
-      else if (el.value && isSensitive(el)) parts.push("[value redacted]");
+      else if (el.value && !reveal && isSensitive(el)) parts.push("[value redacted]");
       else if (el.value) parts.push(`value="${String(el.value).slice(0, 80)}"`);
     }
     if (el.disabled || el.getAttribute("aria-disabled") === "true") parts.push("disabled");
@@ -151,7 +152,7 @@
     return parts.join(" ");
   }
 
-  function buildTree({ filter = "all", maxDepth = 15, rootRef, maxChars = 50000, viewportOnly = false } = {}) {
+  function buildTree({ filter = "all", maxDepth = 15, rootRef, maxChars = 50000, viewportOnly = false, reveal = false } = {}) {
     const lines = [];
     let chars = 0;
     let truncated = false;
@@ -168,7 +169,7 @@
       let nextDepth = depth;
       if (take) {
         const name = nameOf(el).replace(/"/g, "'");
-        const state = stateOf(el);
+        const state = stateOf(el, reveal);
         const line = `${"  ".repeat(depth)}${roleOf(el)}${name ? ` "${name}"` : ""} [${refFor(el)}]${state ? " " + state : ""}`;
         chars += line.length + 1;
         if (chars > maxChars) {
@@ -191,7 +192,7 @@
     };
   }
 
-  function find(query, limit = 20) {
+  function find(query, limit = 20, reveal = false) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const out = [];
     const all = document.querySelectorAll("body *");
@@ -201,7 +202,7 @@
       if (!relevant(el, "all")) continue;
       const hay = `${roleOf(el)} ${nameOf(el)} ${el.getAttribute("placeholder") || ""} ${el.getAttribute("name") || ""}`.toLowerCase();
       if (words.every((w) => hay.includes(w))) {
-        out.push(`${roleOf(el)} "${nameOf(el).replace(/"/g, "'")}" [${refFor(el)}] ${stateOf(el)}`.trim());
+        out.push(`${roleOf(el)} "${nameOf(el).replace(/"/g, "'")}" [${refFor(el)}] ${stateOf(el, reveal)}`.trim());
       }
     }
     return out;

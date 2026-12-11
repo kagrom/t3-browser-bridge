@@ -2,6 +2,9 @@
 //
 // mode "ask"       - each new site asks the user (default)
 // mode "allow_all" - no prompts (blocked patterns still apply)
+// mode "full"      - full access: no prompts, javascript_tool everywhere,
+//                    every open tab, unmasked fields, key files in file_upload
+//                    (blocked patterns and the Stop button still apply)
 // allowedSites     - { "example.com": { js: false } } granted with "Always allow"
 // blockedPatterns  - wildcard host/path patterns the agent may never open
 // jsEnabled        - javascript_tool is off unless the user turns it on
@@ -12,6 +15,8 @@ export const settings = {
   blockedPatterns: [],
   paused: false,
 };
+
+export const isFullAccess = () => settings.mode === "full";
 
 export async function loadSettings() {
   const s = await chrome.storage.local.get(Object.keys(settings));
@@ -29,6 +34,11 @@ export function grantSession(session, host) {
   if (!host) return;
   if (!sessionGrants.has(session)) sessionGrants.set(session, new Set());
   sessionGrants.get(session).add(host);
+}
+
+// The user released the session's tabs in the popup: forget its session approvals.
+export function revokeSession(session) {
+  sessionGrants.delete(session);
 }
 
 export function hostOf(url) {
@@ -74,13 +84,15 @@ export async function checkPermission(url, kind, ctx) {
   if (settings.paused) {
     return "The user stopped browser control in Chrome. Ask the user to resume it in the T3 Chrome Bridge popup.";
   }
-  if (kind === "js" && !settings.jsEnabled) {
+  const full = isFullAccess();
+  if (kind === "js" && !settings.jsEnabled && !full) {
     return "javascript_tool is turned off. The user can turn it on in the T3 Chrome Bridge options.";
   }
   if (isNeutralUrl(url)) return null;
   const host = hostOf(url);
   if (!host) return `This page (${url.slice(0, 80)}) cannot be controlled by the extension.`;
   if (isBlocked(url)) return `The user blocked ${host} in T3 Chrome Bridge. Do not try to reach it another way.`;
+  if (full) return null;
 
   const site = settings.allowedSites[host];
   if (kind === "site" && (settings.mode === "allow_all" || site)) return null;
@@ -104,7 +116,7 @@ export async function checkPermission(url, kind, ctx) {
 
 async function askUser({ host, kind, key, ctx }) {
   const id = crypto.randomUUID();
-  const params = new URLSearchParams({ id, host, kind, client: ctx.client || "", session: ctx.session || "" });
+  const params = new URLSearchParams({ id, host, kind, client: ctx.label || ctx.client || "", session: ctx.session || "" });
   return new Promise((resolve) => {
     // Register before opening the window: a fast click must not be lost.
     let winId = null;

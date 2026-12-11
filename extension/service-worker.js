@@ -53,7 +53,7 @@ async function onHostMessage(msg) {
   await loadSettings();
   let result;
   try {
-    result = await executeTool(msg.tool, msg.args || {}, { session: msg.session, client: msg.client });
+    result = await executeTool(msg.tool, msg.args || {}, { session: msg.session, client: msg.client, sessionName: msg.sessionName || "" });
   } catch (err) {
     result = { isError: true, content: [{ type: "text", text: String(err?.message || err) }] };
   }
@@ -62,7 +62,8 @@ async function onHostMessage(msg) {
 
 function updateBadge() {
   const paused = settings.paused;
-  chrome.action.setBadgeText({ text: paused ? "II" : connected ? "" : "!" });
+  const full = settings.mode === "full";
+  chrome.action.setBadgeText({ text: paused ? "II" : !connected ? "!" : full ? "ALL" : "" });
   chrome.action.setBadgeBackgroundColor({ color: paused ? "#b26b00" : "#c62828" });
 }
 
@@ -122,6 +123,11 @@ async function stopAgents() {
 
 chrome.commands.onCommand.addListener((cmd) => {
   if (cmd === "stop-agent") stopAgents();
+});
+
+// The badge shows "ALL" while full access is on (settings.js updates settings first).
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && ("mode" in changes || "paused" in changes)) updateBadge();
 });
 
 chrome.tabs.onRemoved.addListener(onTabRemoved);

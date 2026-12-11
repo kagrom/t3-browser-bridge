@@ -4,37 +4,101 @@
   <meta charset="utf-8">
   <title>T3 Chrome Bridge</title>
   <link rel="stylesheet" href="ui.css">
-  <style>body { width: 340px; padding: 14px; }</style>
+  <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <h1 data-i18n="extName"></h1>
-  <div class="status"><span class="dot" id="dot"></span><span id="status"></span></div>
-  <div class="row" style="margin-top:10px">
-    <button class="danger" id="stop" data-i18n="popupStop"></button>
-    <button class="primary" id="resume" data-i18n="popupResume" hidden></button>
+  <header class="top">
+    <img class="logo" src="icons/icon-48.png" alt="" width="24" height="24">
+    <h1 data-i18n="extName"></h1>
+    <span class="version" id="version"></span>
+  </header>
+
+  <section class="status-card" id="statusCard" data-state="off" aria-live="polite">
+    <div class="status-line">
+      <span class="dot" aria-hidden="true"></span>
+      <strong id="status"></strong>
+    </div>
+    <p class="status-detail" id="statusDetail"></p>
+    <div class="status-actions">
+      <button class="danger" id="stop" data-i18n="popupStop"></button>
+      <button class="primary" id="resume" data-i18n="popupResume" hidden></button>
+    </div>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-sessions" aria-controls="panel-sessions" data-i18n="popupTabSessions"></button>
+    <button role="tab" id="tab-access" aria-controls="panel-access" data-i18n="popupTabAccess"></button>
+  </nav>
+
+  <div role="tabpanel" id="panel-sessions" aria-labelledby="tab-sessions">
+    <h2 data-i18n="popupShareHeading"></h2>
+    <div class="current-tab" id="currentTab">
+      <span class="site-mark" id="siteMark" aria-hidden="true"></span>
+      <div class="current-text">
+        <strong id="tabTitle"></strong>
+        <span id="tabHost"></span>
+      </div>
+    </div>
+    <p class="note" id="tabNote" hidden></p>
+    <p class="note" id="shareMsg" role="status" aria-live="polite"></p>
+
+    <h2 data-i18n="popupSessionsHeading"></h2>
+    <ul class="sessions" id="sessions"></ul>
+    <p class="empty" id="noSessions" data-i18n="popupShareNoSessions" hidden></p>
   </div>
 
-  <h2 data-i18n="popupShareHeading"></h2>
-  <p class="muted" id="shareTab"></p>
-  <div class="row" id="shareSessions"></div>
-  <p class="muted" id="shareMsg" aria-live="polite"></p>
+  <div role="tabpanel" id="panel-access" aria-labelledby="tab-access" hidden>
+    <h2 id="modeHeading" data-i18n="popupMode"></h2>
+    <div class="choices" role="radiogroup" aria-labelledby="modeHeading">
+      <label class="choice">
+        <input type="radio" name="mode" value="ask">
+        <span><strong data-i18n="popupModeAsk"></strong><small data-i18n="popupModeAskHint"></small></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="mode" value="allow_all">
+        <span><strong data-i18n="popupModeAll"></strong><small data-i18n="popupModeAllHint"></small></span>
+      </label>
+      <label class="choice risky">
+        <input type="radio" name="mode" value="full">
+        <span><strong data-i18n="popupModeFull"></strong><small data-i18n="popupModeFullHint"></small></span>
+      </label>
+    </div>
+    <p class="warning" id="fullWarning" data-i18n="popupFullWarning" role="alert" hidden></p>
+    <label class="check"><input type="checkbox" id="js"><span data-i18n="popupJs"></span></label>
 
-  <h2 data-i18n="popupMode"></h2>
-  <select id="mode">
-    <option value="ask" data-i18n="popupModeAsk"></option>
-    <option value="allow_all" data-i18n="popupModeAll"></option>
-  </select>
-  <label class="check"><input type="checkbox" id="js"><span data-i18n="popupJs"></span></label>
+    <h2 data-i18n="popupAllowed"></h2>
+    <ul class="sites" id="sites"></ul>
 
-  <h2 data-i18n="popupAllowed"></h2>
-  <ul class="sites" id="sites"></ul>
-
-  <h2 data-i18n="popupBlocked"></h2>
-  <textarea id="blocked" spellcheck="false" placeholder="*.bank.com&#10;mail.google.com"></textarea>
-  <div class="row" style="margin-top:8px; align-items:center">
-    <button id="save" data-i18n="popupSave"></button>
-    <span class="muted" id="saved" aria-live="polite"></span>
+    <h2><label for="blocked" data-i18n="popupBlocked"></label></h2>
+    <p class="note" id="blockedHelp" data-i18n="popupBlockedHelp"></p>
+    <textarea id="blocked" spellcheck="false" aria-describedby="blockedHelp"></textarea>
+    <div class="save-row">
+      <button id="save" data-i18n="popupSave"></button>
+      <span class="note" id="saved" role="status" aria-live="polite"></span>
+    </div>
   </div>
-  <script src="popup.js"></script>
+
+  <template id="sessionTpl">
+    <li class="session">
+      <div class="session-head">
+        <span class="client"></span>
+        <strong class="name"></strong>
+        <button class="icon rename" type="button">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M11.1 2.3a1.5 1.5 0 0 1 2.1 0l.5.5a1.5 1.5 0 0 1 0 2.1L6 12.6 2.8 13.2l.6-3.2 7.7-7.7Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <form class="rename-form" hidden>
+        <input type="text" maxlength="60" class="rename-input">
+        <small class="note rename-hint"></small>
+      </form>
+      <div class="session-meta"></div>
+      <div class="session-actions">
+        <button type="button" class="share primary"></button>
+        <button type="button" class="show"></button>
+        <button type="button" class="release subtle-danger"></button>
+      </div>
+    </li>
+  </template>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

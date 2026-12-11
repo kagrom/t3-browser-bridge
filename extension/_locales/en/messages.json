@@ -20,43 +20,73 @@
     }
   },
   "popupConnected": {
-    "message": "Connected to T3 Code agents"
+    "message": "Connected to T3 Code"
   },
   "popupDisconnected": {
-    "message": "Not connected. Run scripts/install.mjs and reload the extension."
+    "message": "Not connected to T3 Code"
+  },
+  "popupDisconnectedDetail": {
+    "message": "Run scripts/install.mjs and reload the extension."
   },
   "popupPaused": {
-    "message": "Agents are stopped."
+    "message": "Control is paused"
+  },
+  "popupPausedDetail": {
+    "message": "Agents cannot use Chrome until you resume."
   },
   "popupResume": {
-    "message": "Resume"
+    "message": "Resume control"
   },
   "popupStop": {
-    "message": "Stop all agents"
+    "message": "Stop agents"
   },
   "popupMode": {
-    "message": "Site access"
+    "message": "Access level"
   },
   "popupModeAsk": {
     "message": "Ask for each new site"
   },
+  "popupModeAskHint": {
+    "message": "Recommended. You approve each site the first time an agent opens it."
+  },
   "popupModeAll": {
-    "message": "Allow all sites (not recommended)"
+    "message": "Allow all sites"
+  },
+  "popupModeAllHint": {
+    "message": "No site prompts. Blocked sites still apply, JavaScript still needs approval."
+  },
+  "popupModeFull": {
+    "message": "Full access"
+  },
+  "popupModeFullHint": {
+    "message": "No prompts, every open tab, JavaScript and unmasked fields."
+  },
+  "popupFullWarning": {
+    "message": "Agents can read and control every open tab, run JavaScript on any site, see passwords and card numbers on pages, and upload any local file, including keys. Blocked sites and the Stop button still apply. Use only with agents you trust."
   },
   "popupJs": {
-    "message": "Allow javascript_tool (asks separately for each site)"
+    "message": "Allow agents to run JavaScript (approval per site)"
   },
   "popupAllowed": {
-    "message": "Always allowed sites"
+    "message": "Permanently allowed sites"
   },
   "popupNoSites": {
-    "message": "No sites yet."
+    "message": "No permanently allowed sites yet."
+  },
+  "popupSiteJs": {
+    "message": "JavaScript"
   },
   "popupRemove": {
     "message": "Remove"
   },
   "popupBlocked": {
-    "message": "Blocked sites (one pattern per line, * as wildcard)"
+    "message": "Blocked sites"
+  },
+  "popupBlockedHelp": {
+    "message": "One pattern per line. An asterisk matches any text, e.g. *.bank.com."
+  },
+  "popupBlockedPlaceholder": {
+    "message": "*.bank.com\nmail.example.com"
   },
   "popupSave": {
     "message": "Save"
@@ -130,24 +160,100 @@
     "message": "current"
   },
   "popupShareHeading": {
-    "message": "Share the current tab with an agent"
+    "message": "Current tab"
   },
   "popupShareUnsupported": {
     "message": "This page cannot be shared."
   },
   "popupShareNoSessions": {
-    "message": "No active agents. Ask an agent in T3 Code to work in Chrome, or to use a tab you have open."
+    "message": "No agent is working in Chrome right now. Once one starts, you can share this tab with it here."
   },
   "popupShareTo": {
-    "message": "Share with $P1$",
+    "message": "Share this tab"
+  },
+  "popupShared": {
+    "message": "Shared with $P1$.",
     "placeholders": {
       "p1": {
         "content": "$1"
       }
     }
   },
-  "popupShared": {
-    "message": "Shared with $P1$.",
+  "popupTabSessions": {
+    "message": "Sessions"
+  },
+  "popupTabAccess": {
+    "message": "Access"
+  },
+  "popupSessionsHeading": {
+    "message": "Agent sessions"
+  },
+  "popupSessionsCount": {
+    "message": "Active sessions: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupTabsNone": {
+    "message": "no tabs"
+  },
+  "popupTabsOne": {
+    "message": "1 tab"
+  },
+  "popupTabsFew": {
+    "message": "$P1$ tabs",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupTabsMany": {
+    "message": "$P1$ tabs",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupInGroup": {
+    "message": "This tab belongs to $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupRename": {
+    "message": "Rename session"
+  },
+  "popupRenameHint": {
+    "message": "Press Enter to save. Leave empty to use the T3 thread title."
+  },
+  "popupRenameHintNoTitle": {
+    "message": "Press Enter to save. Leave empty to use the default name."
+  },
+  "popupShowTabs": {
+    "message": "Show tabs"
+  },
+  "popupRelease": {
+    "message": "Release tabs"
+  },
+  "popupReleaseHint": {
+    "message": "The tabs leave the agent's group and return to you. The agent continues in a new tab."
+  },
+  "popupReleased": {
+    "message": "Tabs of $P1$ released.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupError": {
+    "message": "Failed: $P1$",
     "placeholders": {
       "p1": {
         "content": "$1"

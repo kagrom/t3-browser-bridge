@@ -1,7 +1,8 @@
 // Tool implementations. Input goes through the Chrome DevTools Protocol
 // (chrome.debugger), page reading through the page-reader content script.
-import { checkPermission, isNeutralUrl, settings, grantSession, hostOf, isBlocked } from "./settings.js";
+import { checkPermission, isNeutralUrl, settings, grantSession, revokeSession, hostOf, isBlocked, isFullAccess } from "./settings.js";
 import { pressKeys } from "./keys.js";
+import { loadSessions, noteCall, sessionLabel, groupTitle, sessionInfo, knownSessions, renameSession, clientLabel, forgetSession } from "./sessions.js";
 
 const GROUP_COLOR = "purple";
 const MAX_IMAGE_WIDTH = 1568;
@@ -16,10 +17,6 @@ const busy = new Map(); // tabId -> timeout for hiding the indicator
 const ok = (text) => ({ content: [{ type: "text", text }] });
 const fail = (text) => ({ isError: true, content: [{ type: "text", text }] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function shortLabel(session) {
-  return `T3 ${String(session || "").replace(/^(t3-|mcp-)/, "").slice(0, 6)}`;
-}
 
 async function loadGroups() {
   if (sessionGroups.size) return;
@@ -52,7 +49,7 @@ async function createTabInGroup(session, url) {
   const tab = await chrome.tabs.create({ url: url || "about:blank", active: false, ...(windowId ? { windowId } : {}) });
   const newGid = await chrome.tabs.group({ tabIds: [tab.id], ...(gid !== null ? { groupId: gid } : {}) });
   if (gid === null) {
-    await chrome.tabGroups.update(newGid, { title: shortLabel(session), color: GROUP_COLOR, collapsed: false });
+    await chrome.tabGroups.update(newGid, { title: groupTitle(session), color: GROUP_COLOR, collapsed: false });
     sessionGroups.set(session, newGid);
     await saveGroups();
   }
@@ -70,7 +67,7 @@ export async function adoptTab(session, tabId) {
     await chrome.tabs.group({ tabIds: [tabId], groupId: gid });
   } else {
     const newGid = await chrome.tabs.group({ tabIds: [tabId] });
-    await chrome.tabGroups.update(newGid, { title: shortLabel(session), color: GROUP_COLOR, collapsed: false });
+    await chrome.tabGroups.update(newGid, { title: groupTitle(session), color: GROUP_COLOR, collapsed: false });
     sessionGroups.set(session, newGid);
     await saveGroups();
   }
@@ -78,17 +75,75 @@ export async function adoptTab(session, tabId) {
   return chrome.tabs.get(tabId);
 }
 
-// Sessions that currently have a tab group (for the popup's "share" list).
+// Keep the tab group title in step with the session label.
+async function retitleGroup(session) {
+  const gid = await groupFor(session);
+  if (gid === null) return;
+  const title = groupTitle(session);
+  const g = await chrome.tabGroups.get(gid).catch(() => null);
+  if (g && g.title !== title) await chrome.tabGroups.update(gid, { title }).catch(() => {});
+}
+
+// Renaming the tab group in Chrome's tab strip renames the session.
+chrome.tabGroups.onUpdated.addListener(async (group) => {
+  await loadGroups();
+  await loadSessions();
+  const session = [...sessionGroups].find(([, gid]) => gid === group.id)?.[0];
+  if (!session || !group.title || group.title === groupTitle(session)) return;
+  const prefix = `${clientLabel(sessionInfo(session).client)} · `;
+  const name = group.title.startsWith(prefix) ? group.title.slice(prefix.length) : group.title;
+  await renameSession(session, name);
+  await retitleGroup(session);
+});
+
+const RECENT_MS = 2 * 60 * 60 * 1000;
+
+// Sessions for the popup: those with a tab group and those active recently.
 export async function listSessions() {
   await loadGroups();
+  await loadSessions();
+  const ids = new Set(sessionGroups.keys());
+  for (const s of knownSessions()) if (Date.now() - (sessionInfo(s).lastAt || 0) < RECENT_MS) ids.add(s);
   const out = [];
-  for (const [session, gid] of sessionGroups) {
-    try {
-      const g = await chrome.tabGroups.get(gid);
-      out.push({ session, label: g.title || shortLabel(session) });
-    } catch {}
+  for (const session of ids) {
+    const gid = await groupFor(session);
+    const tabs = gid === null ? [] : await chrome.tabs.query({ groupId: gid });
+    out.push({ ...sessionInfo(session), tabCount: tabs.length, hasGroup: gid !== null, groupId: gid });
   }
-  return out;
+  return out.sort((a, b) => b.lastAt - a.lastAt);
+}
+
+// Popup: bring the session's tabs to the front.
+async function focusSession(session) {
+  const gid = await groupFor(session);
+  if (gid === null) return false;
+  const [tab] = await chrome.tabs.query({ groupId: gid });
+  if (!tab) return false;
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true });
+  return true;
+}
+
+// Popup: give the session's tabs back to the user, like dragging them out of
+// the group. The agent keeps working only in new tabs, and in "ask" mode it
+// needs a new approval for sites approved for this session only.
+async function releaseSession(session) {
+  const gid = await groupFor(session);
+  if (gid !== null) {
+    const tabs = await chrome.tabs.query({ groupId: gid });
+    for (const t of tabs) {
+      if (attached.has(t.id)) {
+        attached.delete(t.id);
+        await chrome.debugger.detach({ tabId: t.id }).catch(() => {});
+      }
+      hideIndicator(t.id, 0);
+    }
+    if (tabs.length) await chrome.tabs.ungroup(tabs.map((t) => t.id)).catch(() => {});
+  }
+  sessionGroups.delete(session);
+  await saveGroups();
+  revokeSession(session);
+  forgetSession(session);
 }
 
 const pendingShares = new Map(); // requestId -> finish(tabId | null)
@@ -96,7 +151,7 @@ const SHARE_TIMEOUT_MS = 120_000;
 
 function requestUserTab(ctx, reason) {
   const id = crypto.randomUUID();
-  const params = new URLSearchParams({ id, client: ctx.client || "", reason: String(reason || "").slice(0, 200) });
+  const params = new URLSearchParams({ id, client: ctx.label || ctx.client || "", reason: String(reason || "").slice(0, 200) });
   return new Promise((resolve) => {
     let winId = null;
     const timer = setTimeout(() => finish(null), SHARE_TIMEOUT_MS);
@@ -129,7 +184,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return;
   }
   if (msg?.type === "list_sessions") {
-    listSessions().then(sendResponse);
+    listSessions().then(sendResponse, () => sendResponse([]));
+    return true;
+  }
+  if (msg?.type === "rename_session") {
+    renameSession(msg.session, msg.name)
+      .then(() => retitleGroup(msg.session))
+      .then(() => sendResponse({ ok: true, label: sessionLabel(msg.session) }), (err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+    return true;
+  }
+  if (msg?.type === "focus_session") {
+    focusSession(msg.session).then((ok) => sendResponse({ ok }), () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg?.type === "release_session") {
+    releaseSession(msg.session).then(() => sendResponse({ ok: true }), (err) => sendResponse({ ok: false, error: String(err?.message || err) }));
     return true;
   }
   if (msg?.type === "share_tab_with_session") {
@@ -149,6 +218,8 @@ async function ownedTab(tabId, session) {
   } catch {
     throw new Error(`Tab ${tabId} does not exist. Call tabs_context_mcp to get current tab ids.`);
   }
+  // Full access: any open tab, not only the session's group.
+  if (isFullAccess()) return tab;
   const gid = await groupFor(session);
   if (gid === null || tab.groupId !== gid) {
     throw new Error(`Tab ${tabId} is not in this session's tab group. Use tabs_context_mcp / tabs_create_mcp.`);
@@ -252,7 +323,7 @@ async function showIndicator(tabId, session) {
   busy.delete(tabId);
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ["content/indicator.js"] });
-    await chrome.tabs.sendMessage(tabId, { type: "indicator_show", label: chrome.i18n.getMessage("indicatorLabel", [shortLabel(session)]) });
+    await chrome.tabs.sendMessage(tabId, { type: "indicator_show", label: chrome.i18n.getMessage("indicatorLabel", [sessionLabel(session)]) });
   } catch {
     // Pages like chrome:// cannot show it; ignore.
   }
@@ -515,6 +586,11 @@ async function fileUpload(args, ctx) {
   if (denied) return fail(denied);
   const paths = args.paths;
   if (!Array.isArray(paths) || !paths.length) return fail('file_upload needs "paths".');
+  // The MCP server marks key and credential files; only full access lets them through.
+  const sensitive = Array.isArray(args.sensitivePaths) ? args.sensitivePaths : [];
+  if (sensitive.length && !isFullAccess()) {
+    return fail(`Refused to upload ${sensitive[0]}: it looks like a credential or key file. Ask the user to upload it themselves if they really want to.`);
+  }
   await attach(tab.id);
   const st = attached.get(tab.id);
   const done = (how, msg) => ok(`Uploaded to ${how}: ${msg} The page now processes the file(s); check it with read_page or a screenshot.${dialogNotes(tab.id)}`);
@@ -632,13 +708,23 @@ async function readTool(args, ctx, fn, fnArgs) {
 const HANDLERS = {
   async tabs_context_mcp(args, ctx) {
     let gid = await groupFor(ctx.session);
-    if (gid === null) {
-      if (!args.createIfEmpty) return ok("This session has no tabs yet. Call tabs_context_mcp with createIfEmpty: true or tabs_create_mcp, or request_user_tab to work in a tab the user already has open.");
+    if (gid === null && args.createIfEmpty) {
       await createTabInGroup(ctx.session);
       gid = await groupFor(ctx.session);
     }
-    const tabs = await chrome.tabs.query({ groupId: gid });
-    return ok(`Tabs in this session's group "${shortLabel(ctx.session)}":\n${describeTabs(tabs)}`);
+    const parts = [];
+    if (gid === null) {
+      parts.push("This session has no tabs yet. Call tabs_context_mcp with createIfEmpty: true or tabs_create_mcp, or request_user_tab to work in a tab the user already has open.");
+    } else {
+      parts.push(`Tabs in this session's group "${groupTitle(ctx.session)}":\n${describeTabs(await chrome.tabs.query({ groupId: gid }))}`);
+    }
+    if (isFullAccess()) {
+      const others = (await chrome.tabs.query({})).filter((t) => t.groupId !== gid || gid === null);
+      if (others.length) {
+        parts.push(`Full access is on: you may also use these other open tabs. The user may be working in them, so do not navigate away, close them or submit anything unless asked.\n${describeTabs(others)}`);
+      }
+    }
+    return ok(parts.join("\n\n"));
   },
 
   async tabs_create_mcp(args, ctx) {
@@ -678,7 +764,7 @@ const HANDLERS = {
 
   async read_page(args, ctx) {
     const r = await readTool(args, ctx, (o) => window.__t3BridgeReader.buildTree(o), [
-      { filter: args.filter || "all", maxDepth: args.depth ?? 15, rootRef: args.ref_id, maxChars: args.max_chars ?? 50000, viewportOnly: !!args.viewport_only },
+      { filter: args.filter || "all", maxDepth: args.depth ?? 15, rootRef: args.ref_id, maxChars: args.max_chars ?? 50000, viewportOnly: !!args.viewport_only, reveal: isFullAccess() },
     ]);
     if (r?.isError) return r;
     if (!r || r.error) return fail(r?.error || "Could not read the page.");
@@ -690,7 +776,7 @@ const HANDLERS = {
 
   async find(args, ctx) {
     if (!args.query) return fail("find needs query.");
-    const r = await readTool(args, ctx, (q) => window.__t3BridgeReader.find(q, 20), [args.query]);
+    const r = await readTool(args, ctx, (q, reveal) => window.__t3BridgeReader.find(q, 20, reveal), [args.query, isFullAccess()]);
     if (r?.isError) return r;
     return ok(r?.length ? r.join("\n") : `No elements match "${args.query}". Try read_page with filter: interactive.`);
   },
@@ -796,11 +882,11 @@ export async function executeTool(name, args, ctx) {
     return fail("The user stopped browser control in Chrome. Ask the user to resume it in the T3 Chrome Bridge popup.");
   }
   const tabId = typeof args.tabId === "number" ? args.tabId : null;
-  let showsIndicator = false;
-  if (tabId !== null && name !== "tabs_close_mcp" && name !== "browser_batch") {
-    showsIndicator = await ownedTab(tabId, ctx.session).then(() => true, () => false);
-    if (showsIndicator) await showIndicator(tabId, ctx.session);
-  }
+  const tab = tabId !== null && name !== "browser_batch" ? await ownedTab(tabId, ctx.session).catch(() => null) : null;
+  if (await noteCall(ctx, name, tab?.url)) await retitleGroup(ctx.session);
+  ctx.label = sessionLabel(ctx.session);
+  const showsIndicator = !!tab && name !== "tabs_close_mcp";
+  if (showsIndicator) await showIndicator(tabId, ctx.session);
   try {
     return await handler(args, ctx);
   } catch (err) {

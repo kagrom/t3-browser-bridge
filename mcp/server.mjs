@@ -6,6 +6,9 @@
 import net from "node:net";
 import fs from "node:fs";
 import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
+import { execFile } from "node:child_process";
 import { listSockets, lineReader } from "../host/common.mjs";
 import { TOOLS, SERVER_INSTRUCTIONS } from "./tools.mjs";
 import { prepareArgs } from "./files.mjs";
@@ -18,6 +21,45 @@ const SESSION = process.env.T3CODE_THREAD_ID
   : `mcp-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
 const TOOL_TIMEOUT_MS = Number(process.env.T3_CHROME_TIMEOUT_MS || 150_000);
 let clientName = "unknown";
+
+// ---------- session name: the T3 thread title ----------
+// The extension shows it on the tab group, the page indicator and in the
+// popup. Read through the local T3 CLI (no network); refreshed in the
+// background because the user or T3 may rename the thread. 0 = check before
+// every call (tests).
+const THREAD_ID = process.env.T3CODE_THREAD_ID || "";
+const T3_CLI = process.env.T3CODE_CLI_PATH || path.join(os.homedir(), ".t3", "bin", "t3");
+const TITLE_REFRESH_MS = Number(process.env.T3_CHROME_TITLE_REFRESH_MS ?? 60_000);
+const thread = { title: "", fetchedAt: 0 };
+let titleFetch = null;
+
+function refreshThreadTitle() {
+  if (!THREAD_ID || process.env.T3_CHROME_THREAD_TITLE === "0") return Promise.resolve();
+  if (titleFetch) return titleFetch;
+  titleFetch = new Promise((resolve) => {
+    execFile(T3_CLI, ["thread", "show", THREAD_ID, "--json", "--messages", "0"], { timeout: 5000, maxBuffer: 1 << 20 }, (err, stdout) => {
+      thread.fetchedAt = Date.now();
+      if (!err) {
+        try {
+          const title = JSON.parse(stdout)?.thread?.title;
+          if (typeof title === "string") thread.title = title.replace(/\s+/g, " ").trim().slice(0, 80);
+        } catch {}
+      }
+      titleFetch = null;
+      resolve();
+    });
+  });
+  return titleFetch;
+}
+
+async function sessionName() {
+  const stale = Date.now() - thread.fetchedAt >= TITLE_REFRESH_MS;
+  // First call (or tests): wait briefly; later refreshes never delay a tool call.
+  if (thread.fetchedAt === 0 || TITLE_REFRESH_MS === 0) await Promise.race([refreshThreadTitle(), new Promise((r) => setTimeout(r, 3000))]);
+  else if (stale) refreshThreadTitle();
+  return thread.title;
+}
+refreshThreadTitle();
 
 // ---------- connection to the native host ----------
 let conn = null; // { sock, pending: Map }
@@ -122,6 +164,7 @@ async function callTool(name, args) {
       tool: name,
       args,
       session: SESSION,
+      sessionName: await sessionName(),
       client: clientName,
     });
     return res.result || text("Empty response from extension.", true);

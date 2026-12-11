@@ -20,43 +20,73 @@
     }
   },
   "popupConnected": {
-    "message": "Połączono z agentami T3 Code"
+    "message": "Połączono z T3 Code"
   },
   "popupDisconnected": {
-    "message": "Brak połączenia. Uruchom scripts/install.mjs i przeładuj rozszerzenie."
+    "message": "Brak połączenia z T3 Code"
+  },
+  "popupDisconnectedDetail": {
+    "message": "Uruchom scripts/install.mjs i przeładuj rozszerzenie."
   },
   "popupPaused": {
-    "message": "Agenci są zatrzymani."
+    "message": "Sterowanie wstrzymane"
+  },
+  "popupPausedDetail": {
+    "message": "Agenci nie mają dostępu do Chrome, dopóki go nie wznowisz."
   },
   "popupResume": {
-    "message": "Wznów"
+    "message": "Wznów sterowanie"
   },
   "popupStop": {
-    "message": "Zatrzymaj wszystkich agentów"
+    "message": "Zatrzymaj agentów"
   },
   "popupMode": {
-    "message": "Dostęp do witryn"
+    "message": "Poziom dostępu"
   },
   "popupModeAsk": {
-    "message": "Pytaj przy każdej nowej witrynie"
+    "message": "Pytaj o każdą nową witrynę"
+  },
+  "popupModeAskHint": {
+    "message": "Zalecane. Zatwierdzasz witrynę, gdy agent otwiera ją pierwszy raz."
   },
   "popupModeAll": {
-    "message": "Zezwalaj na wszystkie witryny (niezalecane)"
+    "message": "Zezwalaj na wszystkie witryny"
+  },
+  "popupModeAllHint": {
+    "message": "Bez pytań o witryny. Blokady nadal działają, JavaScript nadal wymaga zgody."
+  },
+  "popupModeFull": {
+    "message": "Pełny dostęp"
+  },
+  "popupModeFullHint": {
+    "message": "Bez pytań, wszystkie otwarte karty, JavaScript i odsłonięte pola."
+  },
+  "popupFullWarning": {
+    "message": "Agenci mogą odczytywać każdą otwartą kartę i sterować nią, uruchamiać JavaScript na każdej witrynie, widzieć hasła i numery kart na stronach oraz wysyłać dowolne pliki z dysku, także klucze. Lista zablokowanych witryn i przycisk „Zatrzymaj” nadal działają. Włączaj tylko dla agentów, którym ufasz."
   },
   "popupJs": {
-    "message": "Zezwalaj na javascript_tool (osobna zgoda dla każdej witryny)"
+    "message": "Agent może uruchamiać JavaScript (zgoda dla każdej witryny)"
   },
   "popupAllowed": {
-    "message": "Witryny zawsze dozwolone"
+    "message": "Witryny dozwolone na stałe"
   },
   "popupNoSites": {
-    "message": "Brak witryn."
+    "message": "Nie ma jeszcze witryn dozwolonych na stałe."
+  },
+  "popupSiteJs": {
+    "message": "JavaScript"
   },
   "popupRemove": {
     "message": "Usuń"
   },
   "popupBlocked": {
-    "message": "Witryny zablokowane (jeden wzorzec w wierszu, * jako symbol wieloznaczny)"
+    "message": "Witryny zablokowane"
+  },
+  "popupBlockedHelp": {
+    "message": "Jeden wzorzec w wierszu. Gwiazdka zastępuje dowolny ciąg znaków, np. *.bank.pl."
+  },
+  "popupBlockedPlaceholder": {
+    "message": "*.bank.pl\nmail.example.com"
   },
   "popupSave": {
     "message": "Zapisz"
@@ -130,24 +160,100 @@
     "message": "bieżąca"
   },
   "popupShareHeading": {
-    "message": "Udostępnij bieżącą kartę agentowi"
+    "message": "Bieżąca karta"
   },
   "popupShareUnsupported": {
     "message": "Tej strony nie można udostępnić."
   },
   "popupShareNoSessions": {
-    "message": "Brak aktywnych agentów. Poproś agenta w T3 Code o pracę w Chrome albo o dostęp do otwartej karty."
+    "message": "Żaden agent nie pracuje teraz w Chrome. Gdy agent zacznie pracę, udostępnisz mu tę kartę tutaj."
   },
   "popupShareTo": {
-    "message": "Udostępnij: $P1$",
+    "message": "Udostępnij tę kartę"
+  },
+  "popupShared": {
+    "message": "Udostępniono: $P1$.",
     "placeholders": {
       "p1": {
         "content": "$1"
       }
     }
   },
-  "popupShared": {
-    "message": "Udostępniono: $P1$.",
+  "popupTabSessions": {
+    "message": "Sesje"
+  },
+  "popupTabAccess": {
+    "message": "Dostęp"
+  },
+  "popupSessionsHeading": {
+    "message": "Sesje agentów"
+  },
+  "popupSessionsCount": {
+    "message": "Aktywne sesje: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupTabsNone": {
+    "message": "bez kart"
+  },
+  "popupTabsOne": {
+    "message": "1 karta"
+  },
+  "popupTabsFew": {
+    "message": "$P1$ karty",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupTabsMany": {
+    "message": "$P1$ kart",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupInGroup": {
+    "message": "Ta karta należy do sesji $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupRename": {
+    "message": "Zmień nazwę sesji"
+  },
+  "popupRenameHint": {
+    "message": "Enter zapisuje. Puste pole przywraca tytuł wątku z T3."
+  },
+  "popupRenameHintNoTitle": {
+    "message": "Enter zapisuje. Puste pole przywraca nazwę domyślną."
+  },
+  "popupShowTabs": {
+    "message": "Pokaż karty"
+  },
+  "popupRelease": {
+    "message": "Odłącz karty"
+  },
+  "popupReleaseHint": {
+    "message": "Karty wychodzą z grupy agenta i wracają do Ciebie. Agent kontynuuje w nowej karcie."
+  },
+  "popupReleased": {
+    "message": "Odłączono karty sesji $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupError": {
+    "message": "Nie udało się: $P1$",
     "placeholders": {
       "p1": {
         "content": "$1"
