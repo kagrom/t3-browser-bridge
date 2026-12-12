@@ -117,7 +117,7 @@ async function renderSessions() {
   $("noSessions").hidden = sessions.length > 0;
 
   // Which session already has the current tab?
-  const owner = currentTab && currentTab.groupId !== -1 ? sessions.find((s) => s.groupId === currentTab.groupId) : null;
+  const owner = currentTab ? sessions.find((s) => s.tabIds?.includes(currentTab.id)) : null;
   if (owner) {
     $("tabNote").textContent = t("popupInGroup", [owner.label]);
     $("tabNote").hidden = false;

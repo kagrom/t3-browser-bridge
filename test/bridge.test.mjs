@@ -147,3 +147,126 @@ test("MCP server refuses a bridge directory with open permissions", async () => 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Two browsers at once: each starts its own host. The session sticks to one.
+async function waitFor(fn, what) {
+  for (let i = 0; i < 150; i++) {
+    const v = fn();
+    if (v) return v;
+    await sleep(20);
+  }
+  throw new Error(`timeout: ${what}`);
+}
+
+function fakeBrowser(env, name, browser) {
+  const b = startHost(env);
+  b.send({ type: "hello", version: "0.3.0", name, browser });
+  // Answers every tool request with the browser's name.
+  const answered = new Set();
+  b.timer = setInterval(() => {
+    for (const m of b.received) {
+      if (m.type !== "tool_request" || answered.has(m.id)) continue;
+      answered.add(m.id);
+      b.send({ type: "tool_response", id: m.id, result: { content: [{ type: "text", text: `${name} answered ${m.tool}` }] } });
+    }
+  }, 10);
+  b.stop = () => {
+    clearInterval(b.timer);
+    b.host.kill();
+  };
+  return b;
+}
+
+test("several browsers: default Chrome, list, switch, no silent fallback", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "t3cb-"));
+  const env = { ...process.env, T3_CHROME_BRIDGE_DIR: path.join(dir, "b"), T3CODE_THREAD_ID: "thread-multi", T3_CHROME_THREAD_TITLE: "0" };
+  // Opera's host starts last, so it has the newest socket (the old code picked it).
+  const chrome = fakeBrowser(env, "Chrome", "Chrome/149.0.0.0");
+  await waitFor(() => chrome.received.find((m) => m.type === "hello_ack"), "chrome hello_ack");
+  await sleep(50);
+  const opera = fakeBrowser(env, "Opera", "Chrome/159.0.0.0");
+  await waitFor(() => opera.received.find((m) => m.type === "hello_ack"), "opera hello_ack");
+  const { mcp, call } = startMcp(env);
+  const textOf = (r) => r.result.content[0].text;
+  try {
+    await call("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "t" }, capabilities: {} });
+    const names = (await call("tools/list", {})).result.tools.map((t) => t.name);
+    assert.ok(names.includes("list_browsers") && names.includes("switch_browser"));
+
+    // Default: Chrome, even though Opera's host is newer.
+    const ctx = await call("tools/call", { name: "tabs_context_mcp", arguments: {} });
+    assert.match(textOf(ctx), /^Browser: Chrome\nChrome answered tabs_context_mcp/);
+    const status = textOf(await call("tools/call", { name: "browser_status", arguments: {} }));
+    assert.match(status, /Connected to Chrome extension v0\.3\.0/);
+    assert.match(status, /Connected browsers: Chrome, Opera/);
+    const list = textOf(await call("tools/call", { name: "list_browsers", arguments: {} }));
+    assert.match(list, /- chrome: Chrome .*this session works here, default/);
+    assert.match(list, /- opera: Opera /);
+
+    // Switch on the user's request.
+    const sw = await call("tools/call", { name: "switch_browser", arguments: { browser: "Opera" } });
+    assert.match(textOf(sw), /now works in Opera/);
+    assert.equal(textOf(await call("tools/call", { name: "read_page", arguments: { tabId: 1 } })), "Opera answered read_page");
+    const bad = await call("tools/call", { name: "switch_browser", arguments: { browser: "firefox" } });
+    assert.equal(bad.result.isError, true);
+    assert.match(textOf(bad), /firefox is not connected\. Connected: Chrome, Opera/);
+
+    // Opera closes: an error, not a silent move to Chrome.
+    opera.stop();
+    await sleep(300);
+    const gone = await call("tools/call", { name: "read_page", arguments: { tabId: 1 } });
+    assert.equal(gone.result.isError, true);
+    assert.match(textOf(gone), /Opera is not connected, and this session works in Opera\. Connected: Chrome/);
+    assert.equal(chrome.received.filter((m) => m.type === "tool_request" && m.tool === "read_page").length, 0);
+
+    // Back to Chrome only when asked.
+    await call("tools/call", { name: "switch_browser", arguments: { browser: "chrome" } });
+    assert.equal(textOf(await call("tools/call", { name: "read_page", arguments: { tabId: 1 } })), "Chrome answered read_page");
+  } finally {
+    chrome.stop();
+    opera.stop();
+    mcp.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("several browsers: the only connected browser is used, whatever it is", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "t3cb-"));
+  const env = { ...process.env, T3_CHROME_BRIDGE_DIR: path.join(dir, "b"), T3_CHROME_THREAD_TITLE: "0" };
+  const opera = fakeBrowser(env, "Opera", "Chrome/159.0.0.0");
+  await waitFor(() => opera.received.find((m) => m.type === "hello_ack"), "opera hello_ack");
+  const { mcp, call } = startMcp(env);
+  try {
+    const ctx = await call("tools/call", { name: "tabs_context_mcp", arguments: {} });
+    assert.match(ctx.result.content[0].text, /^Browser: Opera\nOpera answered/);
+  } finally {
+    opera.stop();
+    mcp.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("several browsers: an extension reload (new host) keeps the session in the same browser", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "t3cb-"));
+  const env = { ...process.env, T3_CHROME_BRIDGE_DIR: path.join(dir, "b"), T3_CHROME_THREAD_TITLE: "0" };
+  const chrome = fakeBrowser(env, "Chrome", "Chrome/149.0.0.0");
+  const opera = fakeBrowser(env, "Opera", "Chrome/159.0.0.0");
+  await waitFor(() => chrome.received.find((m) => m.type === "hello_ack") && opera.received.find((m) => m.type === "hello_ack"), "hello_ack");
+  const { mcp, call } = startMcp(env);
+  let opera2;
+  try {
+    await call("tools/call", { name: "switch_browser", arguments: { browser: "opera" } });
+    opera.stop();
+    opera2 = fakeBrowser(env, "Opera", "Chrome/159.0.0.0");
+    await waitFor(() => opera2.received.find((m) => m.type === "hello_ack"), "opera2 hello_ack");
+    await sleep(100);
+    const r = await call("tools/call", { name: "find", arguments: { tabId: 1, query: "x" } });
+    assert.equal(r.result.content[0].text, "Opera answered find");
+  } finally {
+    chrome.stop();
+    opera.stop();
+    opera2?.stop();
+    mcp.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

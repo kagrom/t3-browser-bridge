@@ -3,10 +3,10 @@
     "message": "T3 Chrome Bridge"
   },
   "extDescription": {
-    "message": "Lets coding agents in T3 Code use this Chrome browser, with per-site approval."
+    "message": "Lets coding agents in T3 Code use this browser, with per-site approval."
   },
   "commandStop": {
-    "message": "Stop T3 Code agents in Chrome"
+    "message": "Stop T3 Code agents in this browser"
   },
   "stopButton": {
     "message": "Stop"
@@ -32,7 +32,7 @@
     "message": "Control is paused"
   },
   "popupPausedDetail": {
-    "message": "Agents cannot use Chrome until you resume."
+    "message": "Agents cannot use this browser until you resume."
   },
   "popupResume": {
     "message": "Resume control"
@@ -98,7 +98,7 @@
     "message": "Allow access to this site?"
   },
   "approveBody": {
-    "message": "An agent in T3 Code ($P1$) wants to read and act on $P2$ in your Chrome, using your signed-in session.",
+    "message": "An agent in T3 Code ($P1$) wants to read and act on $P2$ in your browser, using your signed-in session.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -109,7 +109,7 @@
     }
   },
   "approveBodyJs": {
-    "message": "An agent in T3 Code ($P1$) wants to run JavaScript on $P2$ in your Chrome, using your signed-in session.",
+    "message": "An agent in T3 Code ($P1$) wants to run JavaScript on $P2$ in your browser, using your signed-in session.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -177,7 +177,7 @@
     "message": "This page cannot be shared."
   },
   "popupShareNoSessions": {
-    "message": "No agent is working in Chrome right now. Once one starts, you can share this tab with it here."
+    "message": "No agent is working in this browser right now. Once one starts, you can share this tab with it here."
   },
   "popupShareTo": {
     "message": "Share this tab"

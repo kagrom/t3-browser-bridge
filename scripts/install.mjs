@@ -30,6 +30,14 @@ const browsers = {
   linux: [".config/google-chrome", ".config/google-chrome-beta", ".config/chromium", ".config/BraveSoftware/Brave-Browser", ".config/microsoft-edge"],
 }[process.platform];
 
+// Opera (checked on macOS, Opera 142) reads native host manifests only from
+// Chrome's folder, not from its own profile folder. With Opera installed the
+// Chrome folder gets the manifest even when Chrome itself is not installed.
+const CHROME_DIR = "Library/Application Support/Google/Chrome";
+const operaInstalled =
+  process.platform === "darwin" &&
+  ["Library/Application Support/com.operasoftware.Opera", "Library/Application Support/com.operasoftware.OperaGX"].some((d) => fs.existsSync(path.join(os.homedir(), d)));
+
 if (!browsers) {
   console.error(`Unsupported platform ${process.platform} (macOS and Linux only; Windows needs a registry key).`);
   process.exit(1);
@@ -37,7 +45,7 @@ if (!browsers) {
 
 const hostDirs = browsers
   .map((b) => path.join(os.homedir(), b))
-  .filter((d) => fs.existsSync(d))
+  .filter((d) => fs.existsSync(d) || (operaInstalled && d === path.join(os.homedir(), CHROME_DIR)))
   .map((d) => path.join(d, "NativeMessagingHosts"));
 
 if (args.has("--uninstall")) {
@@ -97,7 +105,7 @@ for (const d of hostDirs) {
 }
 
 console.log(`\nExtension id: ${extensionId}`);
-console.log(`Load unpacked in chrome://extensions (Developer mode): ${EXT_DIR}`);
+console.log(`Load unpacked in chrome://extensions or opera://extensions (Developer mode): ${EXT_DIR}`);
 
 if (args.has("--print-mcp")) {
   const server = path.join(ROOT, "mcp", "server.mjs");

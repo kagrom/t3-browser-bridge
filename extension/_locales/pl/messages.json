@@ -3,10 +3,10 @@
     "message": "T3 Chrome Bridge"
   },
   "extDescription": {
-    "message": "Pozwala agentom w T3 Code korzystać z tej przeglądarki Chrome, za zgodą na każdą witrynę."
+    "message": "Pozwala agentom w T3 Code korzystać z tej przeglądarki, za zgodą na każdą witrynę."
   },
   "commandStop": {
-    "message": "Zatrzymaj agentów T3 Code w Chrome"
+    "message": "Zatrzymaj agentów T3 Code w tej przeglądarce"
   },
   "stopButton": {
     "message": "Zatrzymaj"
@@ -32,7 +32,7 @@
     "message": "Sterowanie wstrzymane"
   },
   "popupPausedDetail": {
-    "message": "Agenci nie mają dostępu do Chrome, dopóki go nie wznowisz."
+    "message": "Agenci nie mają dostępu do tej przeglądarki, dopóki go nie wznowisz."
   },
   "popupResume": {
     "message": "Wznów sterowanie"
@@ -98,7 +98,7 @@
     "message": "Zezwolić na dostęp do tej witryny?"
   },
   "approveBody": {
-    "message": "Agent w T3 Code ($P1$) chce odczytywać witrynę $P2$ i wykonywać na niej działania w Twoim Chrome, w Twojej zalogowanej sesji.",
+    "message": "Agent w T3 Code ($P1$) chce odczytywać witrynę $P2$ i wykonywać na niej działania w Twojej przeglądarce, w Twojej zalogowanej sesji.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -109,7 +109,7 @@
     }
   },
   "approveBodyJs": {
-    "message": "Agent w T3 Code ($P1$) chce uruchamiać JavaScript na witrynie $P2$ w Twoim Chrome, w Twojej zalogowanej sesji.",
+    "message": "Agent w T3 Code ($P1$) chce uruchamiać JavaScript na witrynie $P2$ w Twojej przeglądarce, w Twojej zalogowanej sesji.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -177,7 +177,7 @@
     "message": "Tej strony nie można udostępnić."
   },
   "popupShareNoSessions": {
-    "message": "Żaden agent nie pracuje teraz w Chrome. Gdy agent zacznie pracę, udostępnisz mu tę kartę tutaj."
+    "message": "Żaden agent nie pracuje teraz w tej przeglądarce. Gdy agent zacznie pracę, udostępnisz mu tę kartę tutaj."
   },
   "popupShareTo": {
     "message": "Udostępnij tę kartę"

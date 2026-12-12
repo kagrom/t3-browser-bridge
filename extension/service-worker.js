@@ -4,6 +4,7 @@
 // approval (once per session or always). No network access of its own.
 import { executeTool, onTabRemoved, detachAll, onDebuggerEvent, onDebuggerDetach } from "./tools.js";
 import { settings, loadSettings } from "./settings.js";
+import { BROWSER_NAME, BROWSER_VERSION } from "./browser.js";
 
 const HOST_NAME = "com.t3code.chrome_bridge";
 let port = null;
@@ -29,7 +30,7 @@ function connect() {
     updateBadge();
     scheduleRetry();
   });
-  port.postMessage({ type: "hello", version: chrome.runtime.getManifest().version, browser: navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] });
+  port.postMessage({ type: "hello", version: chrome.runtime.getManifest().version, name: BROWSER_NAME, browser: BROWSER_VERSION });
 }
 
 function post(msg) {

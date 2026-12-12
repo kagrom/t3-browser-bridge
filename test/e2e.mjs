@@ -3,6 +3,7 @@
 // cache), with a temporary profile. Does not touch the user's Chrome.
 //
 //   node test/e2e.mjs [path/to/chrome-binary]
+//   node test/e2e.mjs /Applications/Opera.app/Contents/MacOS/Opera
 //
 // Chain under test: MCP JSON-RPC -> mcp/server.mjs -> socket -> native host
 // (started by Chrome) -> extension service worker -> CDP / content script.
@@ -88,6 +89,16 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const pageUrl = `http://127.0.0.1:${server.address().port}/`;
 
+// Opera ignores --load-extension and has no working tab groups: the extension
+// is loaded over the DevTools pipe and keeps each session's tabs on a list.
+// Opera reads native host manifests only from Chrome's folder, so the test
+// uses its own host name there (removed afterwards) and never touches the
+// real com.t3code.chrome_bridge manifest.
+const browserBin = findChrome();
+const OPERA = /Opera/.test(browserBin);
+const GROUP = OPERA ? "session" : "group"; // tabs_context_mcp: Tabs in this session's group "..." / Tabs in this session "..."
+const HOST_NAME = OPERA ? "com.t3code.chrome_bridge_e2e" : "com.t3code.chrome_bridge";
+
 // ---------- temp profile, extension copy with a fixed key, native host ----------
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "t3cb-e2e-"));
 const udd = path.join(tmp, "profile");
@@ -107,6 +118,12 @@ const extId = [...crypto.createHash("sha256").update(der).digest("hex").slice(0,
 const manifest = JSON.parse(fs.readFileSync(path.join(extDir, "manifest.json"), "utf8"));
 manifest.key = der.toString("base64");
 fs.writeFileSync(path.join(extDir, "manifest.json"), JSON.stringify(manifest));
+if (OPERA) {
+  const sw = path.join(extDir, "service-worker.js");
+  const src = fs.readFileSync(sw, "utf8");
+  assert.ok(src.includes('const HOST_NAME = "com.t3code.chrome_bridge";'));
+  fs.writeFileSync(sw, src.replace('const HOST_NAME = "com.t3code.chrome_bridge";', `const HOST_NAME = "${HOST_NAME}";`));
+}
 
 const launcher = path.join(tmp, "launch-host.sh");
 fs.writeFileSync(
@@ -114,27 +131,42 @@ fs.writeFileSync(
   `#!/bin/sh\nexport T3_CHROME_BRIDGE_DIR="${bridgeDir}"\nexec "${process.execPath}" "${path.join(ROOT, "host/native-host.mjs")}" "$@"\n`,
   { mode: 0o755 },
 );
-const nmDir = path.join(udd, "NativeMessagingHosts");
+const nmDir = OPERA ? path.join(os.homedir(), "Library/Application Support/Google/Chrome/NativeMessagingHosts") : path.join(udd, "NativeMessagingHosts");
+const nmFile = path.join(nmDir, `${HOST_NAME}.json`);
 fs.mkdirSync(nmDir, { recursive: true });
 fs.writeFileSync(
-  path.join(nmDir, "com.t3code.chrome_bridge.json"),
-  JSON.stringify({ name: "com.t3code.chrome_bridge", description: "test", path: launcher, type: "stdio", allowed_origins: [`chrome-extension://${extId}/`] }),
+  nmFile,
+  JSON.stringify({ name: HOST_NAME, description: "test", path: launcher, type: "stdio", allowed_origins: [`chrome-extension://${extId}/`] }),
 );
+if (OPERA) process.on("exit", () => fs.rmSync(nmFile, { force: true }));
 
 const chrome = spawn(
-  findChrome(),
+  browserBin,
   [
     `--user-data-dir=${udd}`,
-    `--load-extension=${extDir}`,
-    `--disable-extensions-except=${extDir}`,
+    ...(OPERA ? ["--remote-debugging-pipe", "--enable-unsafe-extension-debugging"] : [`--load-extension=${extDir}`, `--disable-extensions-except=${extDir}`]),
     "--no-first-run",
     "--no-default-browser-check",
     "--remote-debugging-port=0",
     "--window-size=1200,900",
     "about:blank",
   ],
-  { stdio: ["ignore", "ignore", "pipe"] },
+  { stdio: OPERA ? ["ignore", "ignore", "pipe", "pipe", "pipe"] : ["ignore", "ignore", "pipe"] },
 );
+if (OPERA) {
+  await sleep(2000);
+  const loaded = await new Promise((resolve) => {
+    let buf = "";
+    chrome.stdio[4].on("data", (c) => {
+      buf += c;
+      const i = buf.indexOf("\0");
+      if (i >= 0) resolve(JSON.parse(buf.slice(0, i)));
+    });
+    chrome.stdio[3].write(JSON.stringify({ id: 1, method: "Extensions.loadUnpacked", params: { path: extDir } }) + "\0");
+    setTimeout(() => resolve(null), 10_000);
+  });
+  if (loaded?.result?.id !== extId) throw new Error(`Opera did not load the extension: ${JSON.stringify(loaded)}`);
+}
 let devtoolsPort;
 chrome.stderr.on("data", (d) => {
   const m = String(d).match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/);
@@ -180,17 +212,12 @@ async function approvePopup(button = "once") {
     const targets = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)).json();
     const t = targets.find((x) => x.url.includes("/approve.html"));
     if (t) {
-      const ws = new WebSocket(t.webSocketDebuggerUrl);
-      await new Promise((r) => ws.addEventListener("open", r));
-      const done = new Promise((r) => ws.addEventListener("message", (e) => JSON.parse(e.data).id === 1 && r(JSON.parse(e.data))));
       // Wait until approve.js has run (buttons get their labels), then click.
       const expression = `new Promise((resolve) => {
         const go = () => { const b = document.getElementById(${JSON.stringify(button)}); if (b && b.textContent) { b.click(); resolve(true); } else setTimeout(go, 50); };
         go();
       })`;
-      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true } }));
-      await Promise.race([done, sleep(5000)]);
-      ws.close();
+      await evalIn((x) => x.id === t.id, expression);
       return t.url;
     }
     await sleep(100);
@@ -224,9 +251,23 @@ async function evalIn(match, expression) {
   if (!target) throw new Error("target not found");
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener("open", r));
-  const done = new Promise((r) => ws.addEventListener("message", (e) => JSON.parse(e.data).id === 1 && r(JSON.parse(e.data))));
-  ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-  const res = await Promise.race([done, sleep(10_000).then(() => null)]);
+  let n = 0;
+  const run = (expr, ms) => {
+    const id = ++n;
+    const done = new Promise((r) => ws.addEventListener("message", (e) => JSON.parse(e.data).id === id && r(JSON.parse(e.data))));
+    ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression: expr, awaitPromise: true, returnByValue: true } }));
+    return Promise.race([done, sleep(ms).then(() => null)]);
+  };
+  // Extension pages: wait until the page has loaded (Opera opens popup windows
+  // slowly; an early call runs in the initial empty document and is lost).
+  if (target.type === "page") {
+    for (let i = 0; i < 50; i++) {
+      const r = await run(`document.readyState === "complete" && typeof chrome === "object" && !!chrome.runtime`, 1000);
+      if (r?.result?.result?.value === true) break;
+      await sleep(100);
+    }
+  }
+  const res = await run(expression, 10_000);
   ws.close();
   if (res?.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.exception?.description || "evaluation failed");
   return res?.result?.result?.value;
@@ -260,6 +301,7 @@ try {
   await step("tabs_context_mcp creates a tab group", async () => {
     const r = await tool("tabs_context_mcp", { createIfEmpty: true });
     assert.ok(!r.isError, textOf(r));
+    assert.match(textOf(r), new RegExp(`^Browser: ${OPERA ? "Opera" : "\\w+"}\n`));
     tabId = Number(textOf(r).match(/tabId (\d+)/)[1]);
     assert.match(textOf(r), /T3 e2e-th/);
   });
@@ -512,9 +554,6 @@ try {
     }
     assert.ok(picker, "tab picker did not open");
     assert.equal(new URL(picker.url).searchParams.get("reason"), "to fill in the order form");
-    const ws = new WebSocket(picker.webSocketDebuggerUrl);
-    await new Promise((r) => ws.addEventListener("open", r));
-    const done = new Promise((r) => ws.addEventListener("message", (e) => JSON.parse(e.data).id === 1 && r(JSON.parse(e.data))));
     const expression = `new Promise((resolve) => {
       const go = () => {
         const labels = [...document.querySelectorAll("ul.tabs label")];
@@ -527,9 +566,7 @@ try {
       };
       go();
     })`;
-    ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true } }));
-    await Promise.race([done, sleep(5000)]);
-    ws.close();
+    await evalIn((x) => x.id === picker.id, expression);
     const r = await pending;
     assert.ok(!r.isError, textOf(r));
     const sharedId = Number(textOf(r).match(/shared tab (\d+)/)[1]);
@@ -566,7 +603,7 @@ try {
     assert.equal(state.allCount, state.total, JSON.stringify(state));
     assert.equal(state.noneDisabled, true, JSON.stringify(state));
     assert.match(state.button, /\(2\)/, JSON.stringify(state));
-    assert.equal(state.notice, true, "the other-window notice is not shown");
+    assert.equal(state.notice, !OPERA, "the other-window notice (tabs move only with tab groups)");
     await inPicker(`(document.getElementById("share").click(), true)`);
     const r = await pending;
     assert.ok(!r.isError, textOf(r));
@@ -575,9 +612,9 @@ try {
     assert.equal(ids.length, 2, textOf(r));
     const ctx = textOf(await tool("tabs_context_mcp", {}));
     for (const id of ids) assert.match(ctx, new RegExp(`tabId ${id}`));
-    // Both tabs now sit in one window: the group's.
+    // Tab groups: both tabs now sit in one window, the group's. Opera: they stay where they were.
     const windows = await inWorker(`Promise.all(${JSON.stringify(ids)}.map((id) => chrome.tabs.get(id))).then((t) => t.map((x) => x.windowId))`);
-    assert.equal(new Set(windows).size, 1, JSON.stringify(windows));
+    assert.equal(new Set(windows).size, OPERA ? 2 : 1, JSON.stringify(windows));
   });
 
   await step("request_user_tab: the user declines", async () => {
@@ -586,11 +623,7 @@ try {
       const targets = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)).json();
       const p = targets.find((x) => x.url.includes("/share.html"));
       if (p) {
-        const ws = new WebSocket(p.webSocketDebuggerUrl);
-        await new Promise((r) => ws.addEventListener("open", r));
-        ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `new Promise(r => { const go = () => { const b = document.getElementById("deny"); if (b && b.textContent) { b.click(); r(1); } else setTimeout(go, 50); }; go(); })`, awaitPromise: true } }));
-        await sleep(500);
-        ws.close();
+        await evalIn((x) => x.id === p.id, `new Promise(r => { const go = () => { const b = document.getElementById("deny"); if (b && b.textContent) { b.click(); r(1); } else setTimeout(go, 50); }; go(); })`);
         break;
       }
       await sleep(100);
@@ -603,16 +636,24 @@ try {
   await step("session name: the T3 thread title names the tab group", async () => {
     fs.writeFileSync(titleFile, JSON.stringify({ thread: { title: "E2E:  nazwa   sesji" } }));
     const r = await tool("tabs_context_mcp", {});
-    assert.match(textOf(r), /group "e2e · E2E: nazwa sesji"/);
+    assert.match(textOf(r), new RegExp(`${GROUP} "e2e · E2E: nazwa sesji"`));
+    if (OPERA) return; // no tab groups to name
     const titles = await inWorker(`chrome.tabGroups.query({}).then((g) => g.map((x) => x.title))`);
     assert.ok(titles.includes("e2e · E2E: nazwa sesji"), JSON.stringify(titles));
   });
 
-  await step("session name: renaming the tab group in Chrome renames the session", async () => {
-    await inWorker(`chrome.tabGroups.query({}).then((g) => chrome.tabGroups.update(g.find((x) => x.title.startsWith("e2e · ")).id, { title: "e2e · Moja nazwa" }))`);
-    await sleep(300);
+  await step(OPERA ? "session name: renaming the session in the popup (Opera: no tab groups)" : "session name: renaming the tab group in Chrome renames the session", async () => {
+    if (OPERA) {
+      const target = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/new?${encodeURIComponent(`chrome-extension://${extId}/popup.html`)}`, { method: "PUT" })).json();
+      await inPopup(`chrome.runtime.sendMessage({ type: "rename_session", session: "t3-e2e-thread", name: "Moja nazwa" })`);
+      await fetch(`http://127.0.0.1:${devtoolsPort}/json/close/${target.id}`);
+      await sleep(300);
+    } else {
+      await inWorker(`chrome.tabGroups.query({}).then((g) => chrome.tabGroups.update(g.find((x) => x.title.startsWith("e2e · ")).id, { title: "e2e · Moja nazwa" }))`);
+      await sleep(300);
+    }
     const r = await tool("tabs_context_mcp", {});
-    assert.match(textOf(r), /group "e2e · Moja nazwa"/);
+    assert.match(textOf(r), new RegExp(`${GROUP} "e2e · Moja nazwa"`));
     const names = await inWorker(`chrome.storage.local.get("sessionNames").then((s) => s.sessionNames)`);
     assert.equal(names["t3-e2e-thread"]?.name, "Moja nazwa");
   });
@@ -627,7 +668,7 @@ try {
     await inPopup(`(() => { const li = document.querySelector(".session"); li.querySelector(".rename").click(); li.querySelector(".rename-input").value = ""; li.querySelector(".rename-form").requestSubmit(); return true; })()`);
     await sleep(500);
     let r = await tool("tabs_context_mcp", {});
-    assert.match(textOf(r), /group "e2e · E2E: nazwa sesji"/);
+    assert.match(textOf(r), new RegExp(`${GROUP} "e2e · E2E: nazwa sesji"`));
     await inPopup(`new Promise((r) => { const go = () => { const b = document.querySelector(".session .release"); b && !b.hidden ? (b.click(), r(true)) : setTimeout(go, 50); }; go(); })`);
     await sleep(500);
     r = await tool("tabs_context_mcp", {});

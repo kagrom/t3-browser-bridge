@@ -6,6 +6,7 @@ const q = new URLSearchParams(location.search);
 const id = q.get("id");
 // Window that holds the session's tab group, if it has one: grouped tabs move there.
 const groupWindow = q.get("groupWindow") ? Number(q.get("groupWindow")) : null;
+const movesTabs = q.get("moves") !== "0"; // false where tab groups do not work (Opera)
 document.getElementById("body").textContent = t("shareBody", [q.get("client") || "agent"]);
 if (q.get("reason")) {
   const r = document.getElementById("reason");
@@ -27,7 +28,7 @@ function update() {
   for (const box of document.querySelectorAll("ul.tabs input")) box.checked = selected.has(Number(box.value));
   // Tabs are adopted in display order; without a group the first one decides the window.
   const target = groupWindow ?? chosen[0]?.windowId;
-  document.getElementById("multiWindow").hidden = !chosen.some((tab) => tab.windowId !== target);
+  document.getElementById("multiWindow").hidden = !movesTabs || !chosen.some((tab) => tab.windowId !== target);
 }
 
 async function render() {

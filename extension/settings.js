@@ -82,7 +82,7 @@ export function isNeutralUrl(url) {
  */
 export async function checkPermission(url, kind, ctx) {
   if (settings.paused) {
-    return "The user stopped browser control in Chrome. Ask the user to resume it in the T3 Chrome Bridge popup.";
+    return "The user stopped browser control in this browser. Ask the user to resume it in the T3 Chrome Bridge popup.";
   }
   const full = isFullAccess();
   if (kind === "js" && !settings.jsEnabled && !full) {

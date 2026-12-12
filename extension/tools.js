@@ -3,6 +3,7 @@
 import { checkPermission, isNeutralUrl, settings, grantSession, revokeSession, hostOf, isBlocked, isFullAccess } from "./settings.js";
 import { pressKeys } from "./keys.js";
 import { loadSessions, noteCall, sessionLabel, groupTitle, sessionInfo, knownSessions, renameSession, clientLabel, forgetSession } from "./sessions.js";
+import { USE_GROUPS } from "./browser.js";
 
 const GROUP_COLOR = "purple";
 const MAX_IMAGE_WIDTH = 1568;
@@ -11,6 +12,8 @@ const LOG_LIMIT = 1000;
 const attached = new Map(); // tabId -> { console: [], network: Map, dialogs: [] }
 const imageScale = new Map(); // tabId -> image px per CSS px of the last screenshot
 const sessionGroups = new Map(); // session -> groupId (mirrored in storage.session)
+// Browsers without working tab groups (Opera): session -> Set of tab ids.
+const sessionLists = new Map();
 const busy = new Map(); // tabId -> timeout for hiding the indicator
 
 // ---------- helpers ----------
@@ -19,13 +22,17 @@ const fail = (text) => ({ isError: true, content: [{ type: "text", text }] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function loadGroups() {
-  if (sessionGroups.size) return;
-  const { groups = {} } = await chrome.storage.session.get("groups");
+  if (sessionGroups.size || sessionLists.size) return;
+  const { groups = {}, tabLists = {} } = await chrome.storage.session.get(["groups", "tabLists"]);
   for (const [s, g] of Object.entries(groups)) sessionGroups.set(s, g);
+  for (const [s, ids] of Object.entries(tabLists)) sessionLists.set(s, new Set(ids));
 }
 
 async function saveGroups() {
-  await chrome.storage.session.set({ groups: Object.fromEntries(sessionGroups) });
+  await chrome.storage.session.set({
+    groups: Object.fromEntries(sessionGroups),
+    tabLists: Object.fromEntries([...sessionLists].map(([s, ids]) => [s, [...ids]])),
+  });
 }
 
 async function groupFor(session) {
@@ -42,17 +49,67 @@ async function groupFor(session) {
   }
 }
 
-async function createTabInGroup(session, url) {
-  const gid = await groupFor(session);
-  let windowId;
-  if (gid !== null) windowId = (await chrome.tabGroups.get(gid)).windowId;
-  const tab = await chrome.tabs.create({ url: url || "about:blank", active: false, ...(windowId ? { windowId } : {}) });
-  const newGid = await chrome.tabs.group({ tabIds: [tab.id], ...(gid !== null ? { groupId: gid } : {}) });
-  if (gid === null) {
-    await chrome.tabGroups.update(newGid, { title: groupTitle(session), color: GROUP_COLOR, collapsed: false });
-    sessionGroups.set(session, newGid);
+// ---------- the session's tabs: a tab group, or a list where groups do not work ----------
+async function sessionTabs(session) {
+  if (USE_GROUPS) {
+    const gid = await groupFor(session);
+    return gid === null ? [] : chrome.tabs.query({ groupId: gid });
+  }
+  await loadGroups();
+  const ids = sessionLists.get(session);
+  if (!ids) return [];
+  const tabs = (await chrome.tabs.query({})).filter((t) => ids.has(t.id));
+  if (tabs.length !== ids.size) {
+    if (tabs.length) sessionLists.set(session, new Set(tabs.map((t) => t.id)));
+    else sessionLists.delete(session);
     await saveGroups();
   }
+  return tabs;
+}
+
+async function inSession(session, tab) {
+  if (USE_GROUPS) {
+    const gid = await groupFor(session);
+    return gid !== null && tab.groupId === gid;
+  }
+  await loadGroups();
+  return !!sessionLists.get(session)?.has(tab.id);
+}
+
+// Window that holds the session's tabs, or null.
+async function sessionWindow(session) {
+  if (USE_GROUPS) {
+    const gid = await groupFor(session);
+    return gid === null ? null : (await chrome.tabGroups.get(gid)).windowId;
+  }
+  const [first] = await sessionTabs(session);
+  return first ? first.windowId : null;
+}
+
+// Tab groups: joins the session's group (moving to its window) or starts it.
+async function addToSession(session, tab) {
+  if (!USE_GROUPS) {
+    await loadGroups();
+    if (!sessionLists.has(session)) sessionLists.set(session, new Set());
+    sessionLists.get(session).add(tab.id);
+    await saveGroups();
+    return;
+  }
+  const gid = await groupFor(session);
+  if (gid !== null) {
+    await chrome.tabs.group({ tabIds: [tab.id], groupId: gid });
+    return;
+  }
+  const newGid = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } });
+  await chrome.tabGroups.update(newGid, { title: groupTitle(session), color: GROUP_COLOR, collapsed: false });
+  sessionGroups.set(session, newGid);
+  await saveGroups();
+}
+
+async function createTabInGroup(session, url) {
+  const windowId = await sessionWindow(session);
+  const tab = await chrome.tabs.create({ url: url || "about:blank", active: false, ...(windowId ? { windowId } : {}) });
+  await addToSession(session, tab);
   return tab;
 }
 
@@ -62,21 +119,14 @@ async function createTabInGroup(session, url) {
 export async function adoptTab(session, tabId) {
   const tab = await chrome.tabs.get(tabId);
   if (isBlocked(tab.url || "")) throw new Error(`The user blocked ${hostOf(tab.url)} in T3 Chrome Bridge.`);
-  const gid = await groupFor(session);
-  if (gid !== null) {
-    await chrome.tabs.group({ tabIds: [tabId], groupId: gid });
-  } else {
-    const newGid = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: tab.windowId } });
-    await chrome.tabGroups.update(newGid, { title: groupTitle(session), color: GROUP_COLOR, collapsed: false });
-    sessionGroups.set(session, newGid);
-    await saveGroups();
-  }
+  await addToSession(session, tab);
   grantSession(session, hostOf(tab.url || ""));
   return chrome.tabs.get(tabId);
 }
 
 // Keep the tab group title in step with the session label.
 async function retitleGroup(session) {
+  if (!USE_GROUPS) return;
   const gid = await groupFor(session);
   if (gid === null) return;
   const title = groupTitle(session);
@@ -85,7 +135,7 @@ async function retitleGroup(session) {
 }
 
 // Renaming the tab group in Chrome's tab strip renames the session.
-chrome.tabGroups.onUpdated.addListener(async (group) => {
+chrome.tabGroups?.onUpdated.addListener(async (group) => {
   await loadGroups();
   await loadSessions();
   const session = [...sessionGroups].find(([, gid]) => gid === group.id)?.[0];
@@ -102,22 +152,19 @@ const RECENT_MS = 2 * 60 * 60 * 1000;
 export async function listSessions() {
   await loadGroups();
   await loadSessions();
-  const ids = new Set(sessionGroups.keys());
+  const ids = new Set([...sessionGroups.keys(), ...sessionLists.keys()]);
   for (const s of knownSessions()) if (Date.now() - (sessionInfo(s).lastAt || 0) < RECENT_MS) ids.add(s);
   const out = [];
   for (const session of ids) {
-    const gid = await groupFor(session);
-    const tabs = gid === null ? [] : await chrome.tabs.query({ groupId: gid });
-    out.push({ ...sessionInfo(session), tabCount: tabs.length, hasGroup: gid !== null, groupId: gid });
+    const tabs = await sessionTabs(session);
+    out.push({ ...sessionInfo(session), tabCount: tabs.length, hasGroup: tabs.length > 0, tabIds: tabs.map((t) => t.id) });
   }
   return out.sort((a, b) => b.lastAt - a.lastAt);
 }
 
 // Popup: bring the session's tabs to the front.
 async function focusSession(session) {
-  const gid = await groupFor(session);
-  if (gid === null) return false;
-  const [tab] = await chrome.tabs.query({ groupId: gid });
+  const [tab] = await sessionTabs(session);
   if (!tab) return false;
   await chrome.tabs.update(tab.id, { active: true });
   await chrome.windows.update(tab.windowId, { focused: true });
@@ -128,19 +175,17 @@ async function focusSession(session) {
 // the group. The agent keeps working only in new tabs, and in "ask" mode it
 // needs a new approval for sites approved for this session only.
 async function releaseSession(session) {
-  const gid = await groupFor(session);
-  if (gid !== null) {
-    const tabs = await chrome.tabs.query({ groupId: gid });
-    for (const t of tabs) {
-      if (attached.has(t.id)) {
-        attached.delete(t.id);
-        await chrome.debugger.detach({ tabId: t.id }).catch(() => {});
-      }
-      hideIndicator(t.id, 0);
+  const tabs = await sessionTabs(session);
+  for (const t of tabs) {
+    if (attached.has(t.id)) {
+      attached.delete(t.id);
+      await chrome.debugger.detach({ tabId: t.id }).catch(() => {});
     }
-    if (tabs.length) await chrome.tabs.ungroup(tabs.map((t) => t.id)).catch(() => {});
+    hideIndicator(t.id, 0);
   }
+  if (USE_GROUPS && tabs.length) await chrome.tabs.ungroup(tabs.map((t) => t.id)).catch(() => {});
   sessionGroups.delete(session);
+  sessionLists.delete(session);
   await saveGroups();
   revokeSession(session);
   forgetSession(session);
@@ -153,10 +198,14 @@ const SHARE_TIMEOUT_MS = 120_000;
 async function requestUserTabs(ctx, reason) {
   const id = crypto.randomUUID();
   const params = new URLSearchParams({ id, client: ctx.label || ctx.client || "", reason: String(reason || "").slice(0, 200) });
-  // The picker warns when tabs from other windows would move to the group's window.
-  const gid = await groupFor(ctx.session);
-  const group = gid === null ? null : await chrome.tabGroups.get(gid).catch(() => null);
-  if (group) params.set("groupWindow", String(group.windowId));
+  // The picker warns when tabs from other windows would move to the group's
+  // window. Without tab groups (Opera) shared tabs stay where they are.
+  if (USE_GROUPS) {
+    const windowId = await sessionWindow(ctx.session).catch(() => null);
+    if (windowId !== null) params.set("groupWindow", String(windowId));
+  } else {
+    params.set("moves", "0");
+  }
   return new Promise((resolve) => {
     let winId = null;
     const timer = setTimeout(() => finish(null), SHARE_TIMEOUT_MS);
@@ -226,8 +275,7 @@ async function ownedTab(tabId, session) {
   }
   // Full access: any open tab, not only the session's group.
   if (isFullAccess()) return tab;
-  const gid = await groupFor(session);
-  if (gid === null || tab.groupId !== gid) {
+  if (!(await inSession(session, tab))) {
     throw new Error(`Tab ${tabId} is not in this session's tab group. Use tabs_context_mcp / tabs_create_mcp.`);
   }
   return tab;
@@ -265,6 +313,13 @@ export async function detachAll() {
 export function onTabRemoved(tabId) {
   attached.delete(tabId);
   imageScale.delete(tabId);
+  let changed = false;
+  for (const [session, ids] of sessionLists) {
+    if (!ids.delete(tabId)) continue;
+    changed = true;
+    if (!ids.size) sessionLists.delete(session);
+  }
+  if (changed) saveGroups().catch(() => {});
 }
 
 export function onDebuggerDetach(source) {
@@ -713,19 +768,20 @@ async function readTool(args, ctx, fn, fnArgs) {
 
 const HANDLERS = {
   async tabs_context_mcp(args, ctx) {
-    let gid = await groupFor(ctx.session);
-    if (gid === null && args.createIfEmpty) {
+    let tabs = await sessionTabs(ctx.session);
+    if (!tabs.length && args.createIfEmpty) {
       await createTabInGroup(ctx.session);
-      gid = await groupFor(ctx.session);
+      tabs = await sessionTabs(ctx.session);
     }
     const parts = [];
-    if (gid === null) {
+    if (!tabs.length) {
       parts.push("This session has no tabs yet. Call tabs_context_mcp with createIfEmpty: true or tabs_create_mcp, or request_user_tab to work in a tab the user already has open.");
     } else {
-      parts.push(`Tabs in this session's group "${groupTitle(ctx.session)}":\n${describeTabs(await chrome.tabs.query({ groupId: gid }))}`);
+      parts.push(`${USE_GROUPS ? "Tabs in this session's group" : "Tabs in this session"} "${groupTitle(ctx.session)}":\n${describeTabs(tabs)}`);
     }
     if (isFullAccess()) {
-      const others = (await chrome.tabs.query({})).filter((t) => t.groupId !== gid || gid === null);
+      const mine = new Set(tabs.map((t) => t.id));
+      const others = (await chrome.tabs.query({})).filter((t) => !mine.has(t.id));
       if (others.length) {
         parts.push(`Full access is on: you may also use these other open tabs. The user may be working in them, so do not navigate away, close them or submit anything unless asked.\n${describeTabs(others)}`);
       }
@@ -895,7 +951,7 @@ export async function executeTool(name, args, ctx) {
   const handler = HANDLERS[name];
   if (!handler) return fail(`Unknown tool: ${name}`);
   if (settings.paused) {
-    return fail("The user stopped browser control in Chrome. Ask the user to resume it in the T3 Chrome Bridge popup.");
+    return fail("The user stopped browser control in this browser. Ask the user to resume it in the T3 Chrome Bridge popup.");
   }
   const tabId = typeof args.tabId === "number" ? args.tabId : null;
   const tab = tabId !== null && name !== "browser_batch" ? await ownedTab(tabId, ctx.session).catch(() => null) : null;

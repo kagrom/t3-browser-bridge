@@ -1,4 +1,4 @@
-// Native messaging host. Chrome starts it (chrome.runtime.connectNative) and
+// Native messaging host. The browser (Chrome, Opera...) starts it (chrome.runtime.connectNative) and
 // keeps it alive while the extension holds the port. The host listens on a
 // Unix socket so that any number of MCP servers (one per agent session in
 // T3 Code) can reach the extension. It only relays messages.
@@ -56,8 +56,8 @@ process.stdin.on("close", shutdown);
 function handleExtensionMessage(msg) {
   switch (msg.type) {
     case "hello":
-      extensionInfo = { version: msg.version, browser: msg.browser, since: Date.now() };
-      logLine(`extension connected v${msg.version}`);
+      extensionInfo = { version: msg.version, name: typeof msg.name === "string" ? msg.name.slice(0, 40) : undefined, browser: msg.browser, since: Date.now() };
+      logLine(`extension connected v${msg.version} (${extensionInfo.name || msg.browser || "?"})`);
       sendToExtension({ type: "hello_ack", socket: SOCKET_PATH });
       break;
     case "ping":
@@ -161,7 +161,7 @@ function shutdown() {
       writeLine(sock, {
         type: "tool_response",
         id: route.id,
-        result: { isError: true, content: [{ type: "text", text: "Chrome extension disconnected." }] },
+        result: { isError: true, content: [{ type: "text", text: "The browser extension disconnected." }] },
       });
     pending.delete(gid);
   }
