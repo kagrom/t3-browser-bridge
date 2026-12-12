@@ -64,7 +64,7 @@ Odinstalowanie: `node scripts/install.mjs --uninstall`, usuń rozszerzenie w `ch
 Narzędzia mają przedrostek `mcp__t3-chrome__` (dokładna postać zależy od agenta). Serwer przekazuje te zasady w instrukcjach MCP; tutaj są w skrócie.
 
 1. **Zacznij od `tabs_context_mcp`.** Zwraca identyfikatory kart z Twojej grupy. Z `createIfEmpty: true` tworzy grupę z pustą kartą. Nie używaj identyfikatorów kart z wcześniejszych sesji.
-2. **Pracujesz tylko na kartach ze swojej grupy.** Nowe karty otwierasz przez `tabs_create_mcp`. Gdy użytkownik mówi o karcie, którą ma już otwartą („ta karta”, „moja Jira”), wywołaj `request_user_tab`: użytkownik wskaże kartę w Chrome i dołączy ona do Twojej grupy.
+2. **Pracujesz tylko na kartach ze swojej grupy.** Nowe karty otwierasz przez `tabs_create_mcp`. Gdy użytkownik mówi o karcie, którą ma już otwartą („ta karta”, „moja Jira”), wywołaj `request_user_tab`: użytkownik wskaże kartę (albo kilka kart) w Chrome i dołączą one do Twojej grupy.
 3. **Na karcie udostępnionej przez użytkownika** nie zmieniaj adresu, nie zamykaj jej i niczego nie wysyłaj bez prośby, bo użytkownik na nią patrzy.
 4. **Czytaj strukturę, a nie piksele.** Używaj `read_page` i `find` (zwracają `ref_N`), a potem `computer` lub `form_input` z tym `ref`. Zrzuty ekranu i współrzędne zostaw na sytuacje, w których drzewo nie wystarcza.
 5. **Zgody.** Każdą nową witrynę zatwierdza użytkownik w Chrome. Gdy narzędzie zwraca odmowę, nie szukaj obejścia, tylko zapytaj użytkownika.
@@ -93,13 +93,13 @@ agent w T3 Code (Claude / Codex / OpenCode / Gemini)
 - Nazwy i parametry narzędzi są takie jak w Claude in Chrome.
 - **Nazwa sesji.** Grupa kart ma nazwę wątku z T3 i dostawcę, np. „Claude · Audyt bridge Chrome”. Serwer MCP odczytuje tytuł wątku lokalnym CLI T3 (`t3 thread show <id> --json`, bez sieci) i odświeża go co minutę. Nazwę zmienisz w okienku rozszerzenia (ikona ołówka) albo zmieniając nazwę grupy kart w Chrome; puste pole przywraca tytuł wątku. Sesja bez tytułu ma nazwę „T3 xxxxxx”.
 - **Okienko rozszerzenia.** Zakładka „Sesje”: stan połączenia, bieżąca karta i lista sesji agentów (liczba kart, ostatnie narzędzie, witryna i czas). Przy każdej sesji: „Udostępnij tę kartę”, „Pokaż karty” i „Odłącz karty” (karty wracają do Ciebie, a zgody udzielone tylko tej sesji wygasają). Zakładka „Dostęp”: poziom dostępu, JavaScript, witryny dozwolone i zablokowane.
-- Kartę, którą masz już otwartą, udostępniasz na dwa sposoby: agent prosi o nią (`request_user_tab`, okno wyboru karty) albo sam klikasz „Udostępnij tę kartę” przy sesji w okienku rozszerzenia. Wybór karty oznacza zgodę na jej witrynę w tej sesji. Żeby odebrać kartę, wyciągnij ją z grupy albo kliknij „Odłącz karty”.
+- Kartę, którą masz już otwartą, udostępniasz na dwa sposoby: agent prosi o nią (`request_user_tab`, okno wyboru kart, w którym możesz zaznaczyć kilka kart albo wszystkie naraz) albo sam klikasz „Udostępnij tę kartę” przy sesji w okienku rozszerzenia. Wybór karty oznacza zgodę na jej witrynę w tej sesji. Grupa kart w Chrome mieści się w jednym oknie, więc karty z innych okien zostaną przeniesione do okna z grupą agenta. Żeby odebrać kartę, wyciągnij ją z grupy albo kliknij „Odłącz karty”.
 
 | Narzędzie | Działanie |
 |---|---|
 | `browser_status` | Czy Chrome i rozszerzenie są połączone |
 | `tabs_context_mcp`, `tabs_create_mcp`, `tabs_close_mcp` | Karty w grupie sesji |
-| `request_user_tab` | Prosi o kartę, którą masz już otwartą: w Chrome otwiera się lista kart, wybrana dołącza do grupy agenta |
+| `request_user_tab` | Prosi o karty, które masz już otwarte: w Chrome otwiera się lista kart, zaznaczone (jedna, kilka lub wszystkie) dołączają do grupy agenta |
 | `navigate` | Adres URL, `back`, `forward` |
 | `read_page`, `find`, `get_page_text` | Drzewo dostępności z `ref_N`, wyszukiwanie elementów, tekst strony |
 | `form_input` | Pola tekstowe, listy wyboru, pola wyboru |

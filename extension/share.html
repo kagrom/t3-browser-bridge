@@ -15,6 +15,9 @@
     .t strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
     .t span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
     .badge { font-size: 11px; color: var(--accent); font-weight: 600; margin-left: 4px; }
+    ul.tabs li label input, .all input { accent-color: var(--accent); flex: none; }
+    .all { display: flex; gap: 10px; align-items: center; padding: 0 10px; margin-top: 4px; cursor: pointer; font-weight: 600; }
+    .notice { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--warn-soft); border: 1px solid var(--warn); color: var(--warn); font-size: 12px; }
     .actions { display: flex; gap: 8px; margin: 10px 0 6px; }
     .actions button { flex: 1; padding: 9px 12px; }
   </style>
@@ -23,9 +26,11 @@
   <h1 data-i18n="shareTitle"></h1>
   <p id="body"></p>
   <p class="reason muted" id="reason" hidden></p>
-  <ul class="tabs" id="tabs" role="radiogroup"></ul>
+  <label class="all" id="allRow" hidden><input type="checkbox" id="all"><span data-i18n="shareSelectAll"></span></label>
+  <ul class="tabs" id="tabs"></ul>
+  <p class="notice" id="multiWindow" role="status" aria-live="polite" data-i18n="shareMultiWindow" hidden></p>
   <div class="actions">
-    <button class="primary" id="share" data-i18n="shareButton" disabled></button>
+    <button class="primary" id="share" disabled></button>
     <button class="danger" id="deny" data-i18n="approveDeny"></button>
   </div>
   <p class="muted" data-i18n="approveTimeout"></p>

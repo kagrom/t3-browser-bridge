@@ -4,7 +4,7 @@ const tabId = { type: "number", description: "Tab id from tabs_context_mcp. Requ
 
 export const SERVER_INSTRUCTIONS = `T3 Chrome Bridge: controls the user's real Google Chrome (their sign-ins and cookies) through a browser extension.
 - Start every task with tabs_context_mcp to get tab ids. You may only use tabs in your own tab group (unless the user turned on full access: tabs_context_mcp then also lists their other tabs); open new ones with tabs_create_mcp (or createIfEmpty: true). Never reuse tab ids from an earlier session.
-- If the user refers to a page or window they already have open ("this tab", "the page I have open", "in my Jira tab") and it is not in your group, call request_user_tab: the user picks the tab in Chrome and it joins your group. The user may also share a tab on their own; it then shows up in tabs_context_mcp.
+- If the user refers to a page or window they already have open ("this tab", "the page I have open", "in my Jira tab") and it is not in your group, call request_user_tab: the user picks the tab (or several tabs) in Chrome and they join your group. The user may also share a tab on their own; it then shows up in tabs_context_mcp.
 - In a tab the user shared, the user is watching: do not navigate away, close it or submit anything unless asked.
 - Prefer read_page / find (element refs like ref_12) over screenshots and coordinates. Use computer with ref or coordinate to click or type.
 - The user approves each new site in Chrome (no prompts when the user turned on full access). If a tool says the user declined, do not look for a workaround; ask the user.
@@ -31,7 +31,7 @@ export const TOOLS = [
   {
     name: "request_user_tab",
     description:
-      "Ask the user to share a tab they already have open. Chrome shows a picker of the user's tabs; the chosen tab joins this session's group and its site is approved for this session. Returns the tabId. Waits up to 2 minutes.",
+      "Ask the user to share tabs they already have open. Chrome shows a picker of the user's tabs; the user may pick one, several or all of them. The chosen tabs join this session's group and their sites are approved for this session. Returns the tabIds. Waits up to 2 minutes.",
     inputSchema: {
       type: "object",
       properties: { reason: { type: "string", description: "Short reason shown to the user, e.g. 'to fill in the order form you have open'." } },

@@ -135,7 +135,7 @@
     "message": "Share a tab with the agent"
   },
   "shareBody": {
-    "message": "An agent in T3 Code ($P1$) asks for access to one of your open tabs. The selected tab joins the agent's tab group, and the agent can read it and act on it.",
+    "message": "An agent in T3 Code ($P1$) asks for access to your open tabs. The selected tabs join the agent's tab group, and the agent can read them and act on them.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -151,7 +151,18 @@
     }
   },
   "shareButton": {
-    "message": "Share selected tab"
+    "message": "Share selected ($P1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "shareSelectAll": {
+    "message": "Select all"
+  },
+  "shareMultiWindow": {
+    "message": "Tabs from other windows will be moved to the window with the agent's group."
   },
   "shareNoTabs": {
     "message": "No tabs to share."

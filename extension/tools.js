@@ -66,7 +66,7 @@ export async function adoptTab(session, tabId) {
   if (gid !== null) {
     await chrome.tabs.group({ tabIds: [tabId], groupId: gid });
   } else {
-    const newGid = await chrome.tabs.group({ tabIds: [tabId] });
+    const newGid = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: tab.windowId } });
     await chrome.tabGroups.update(newGid, { title: groupTitle(session), color: GROUP_COLOR, collapsed: false });
     sessionGroups.set(session, newGid);
     await saveGroups();
@@ -146,25 +146,30 @@ async function releaseSession(session) {
   forgetSession(session);
 }
 
-const pendingShares = new Map(); // requestId -> finish(tabId | null)
+const pendingShares = new Map(); // requestId -> finish(tabIds | null)
 const SHARE_TIMEOUT_MS = 120_000;
 
-function requestUserTab(ctx, reason) {
+// Resolves to the tab ids the user picked (in the picker's order), or null.
+async function requestUserTabs(ctx, reason) {
   const id = crypto.randomUUID();
   const params = new URLSearchParams({ id, client: ctx.label || ctx.client || "", reason: String(reason || "").slice(0, 200) });
+  // The picker warns when tabs from other windows would move to the group's window.
+  const gid = await groupFor(ctx.session);
+  const group = gid === null ? null : await chrome.tabGroups.get(gid).catch(() => null);
+  if (group) params.set("groupWindow", String(group.windowId));
   return new Promise((resolve) => {
     let winId = null;
     const timer = setTimeout(() => finish(null), SHARE_TIMEOUT_MS);
     const onClosed = (wid) => {
       if (wid === winId) finish(null);
     };
-    function finish(tabId) {
+    function finish(tabIds) {
       if (!pendingShares.has(id)) return;
       pendingShares.delete(id);
       clearTimeout(timer);
       chrome.windows.onRemoved.removeListener(onClosed);
       if (winId !== null) chrome.windows.remove(winId).catch(() => {});
-      resolve(tabId);
+      resolve(tabIds);
     }
     pendingShares.set(id, finish);
     chrome.windows.onRemoved.addListener(onClosed);
@@ -180,7 +185,8 @@ function requestUserTab(ctx, reason) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "share_decision") {
-    pendingShares.get(msg.id)?.(typeof msg.tabId === "number" ? msg.tabId : null);
+    const tabIds = Array.isArray(msg.tabIds) ? msg.tabIds.filter((x) => typeof x === "number") : [];
+    pendingShares.get(msg.id)?.(tabIds.length ? tabIds : null);
     return;
   }
   if (msg?.type === "list_sessions") {
@@ -739,17 +745,27 @@ const HANDLERS = {
   },
 
   async request_user_tab(args, ctx) {
-    const tabId = await requestUserTab(ctx, args.reason);
-    if (tabId === null) {
+    const tabIds = await requestUserTabs(ctx, args.reason);
+    if (tabIds === null) {
       return fail("The user did not share a tab. Do not attempt workarounds; ask the user how to proceed.");
     }
-    let tab;
-    try {
-      tab = await adoptTab(ctx.session, tabId);
-    } catch (err) {
-      return fail(String(err?.message || err));
+    // One at a time: the first tab may create the group the others join.
+    const shared = [];
+    const failed = [];
+    for (const tabId of tabIds) {
+      try {
+        shared.push(await adoptTab(ctx.session, tabId));
+      } catch (err) {
+        failed.push(`- tab ${tabId}: ${String(err?.message || err)}`);
+      }
     }
-    return ok(`The user shared tab ${tab.id}: ${tab.title} - ${tab.url}\nIt is now in this session's group; use tabId ${tab.id}. The user is looking at this tab, so act carefully and do not navigate away unless asked.`);
+    const notShared = failed.length ? `\n\nThese tabs could not be shared:\n${failed.join("\n")}` : "";
+    if (!shared.length) return fail(`The user picked tabs, but none could be shared.${notShared}`);
+    if (shared.length === 1) {
+      const [tab] = shared;
+      return ok(`The user shared tab ${tab.id}: ${tab.title} - ${tab.url}\nIt is now in this session's group; use tabId ${tab.id}. The user is looking at this tab, so act carefully and do not navigate away unless asked.${notShared}`);
+    }
+    return ok(`The user shared ${shared.length} tabs:\n${shared.map((tab) => `- tabId ${tab.id}: ${tab.title} - ${tab.url}`).join("\n")}\nThey are now in this session's group. The user may be working in them, so act carefully and do not navigate away unless asked.${notShared}`);
   },
 
   async tabs_close_mcp(args, ctx) {

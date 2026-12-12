@@ -135,7 +135,7 @@
     "message": "Udostępnij kartę agentowi"
   },
   "shareBody": {
-    "message": "Agent w T3 Code ($P1$) prosi o dostęp do jednej z Twoich otwartych kart. Wybrana karta trafi do grupy kart agenta, a agent będzie mógł ją odczytywać i wykonywać na niej działania.",
+    "message": "Agent w T3 Code ($P1$) prosi o dostęp do Twoich otwartych kart. Zaznaczone karty trafią do grupy kart agenta, a agent będzie mógł je odczytywać i wykonywać na nich działania.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -151,7 +151,18 @@
     }
   },
   "shareButton": {
-    "message": "Udostępnij wybraną kartę"
+    "message": "Udostępnij zaznaczone ($P1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "shareSelectAll": {
+    "message": "Zaznacz wszystkie"
+  },
+  "shareMultiWindow": {
+    "message": "Karty z innych okien zostaną przeniesione do okna z grupą agenta."
   },
   "shareNoTabs": {
     "message": "Brak kart do udostępnienia."

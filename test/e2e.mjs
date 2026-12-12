@@ -517,9 +517,11 @@ try {
     const done = new Promise((r) => ws.addEventListener("message", (e) => JSON.parse(e.data).id === 1 && r(JSON.parse(e.data))));
     const expression = `new Promise((resolve) => {
       const go = () => {
-        const label = [...document.querySelectorAll("ul.tabs label")].find((l) => l.textContent.includes("?user-tab"));
+        const labels = [...document.querySelectorAll("ul.tabs label")];
+        const label = labels.find((l) => l.textContent.includes("?user-tab"));
         if (!label) return setTimeout(go, 50);
-        label.querySelector("input").click();
+        // Checkboxes: leave only this tab selected.
+        for (const l of labels) if (l.querySelector("input").checked !== (l === label)) l.querySelector("input").click();
         document.getElementById("share").click();
         resolve(true);
       };
@@ -537,6 +539,45 @@ try {
     assert.match(textOf(page), /Submit order/);
     const ctx = await tool("tabs_context_mcp", {});
     assert.match(textOf(ctx), new RegExp(`tabId ${sharedId}`));
+  });
+
+  await step("request_user_tab: the user shares several tabs, also from another window", async () => {
+    const base = `http://localhost:${server.address().port}/`;
+    await fetch(`http://127.0.0.1:${devtoolsPort}/json/new?${encodeURIComponent(`${base}?multi-a`)}`, { method: "PUT" });
+    await inWorker(`chrome.windows.create({ url: ${JSON.stringify(`${base}?multi-b`)} }).then(() => true)`);
+    await sleep(800);
+    const pending = tool("request_user_tab", { reason: "to compare two pages" });
+    const inPicker = (expression) => evalIn((x) => x.url.includes("/share.html"), expression);
+    const state = await inPicker(`new Promise((resolve) => {
+      const go = () => {
+        const labels = [...document.querySelectorAll("ul.tabs label")];
+        if (!labels.some((l) => l.textContent.includes("?multi-b"))) return setTimeout(go, 50);
+        const all = document.getElementById("all");
+        all.click(); // none or one preselected -> select all
+        const allCount = document.querySelectorAll("ul.tabs input:checked").length;
+        all.click(); // all -> none
+        const noneDisabled = document.getElementById("share").disabled;
+        for (const l of labels) if (/[?]multi-[ab]/.test(l.textContent)) l.querySelector("input").click();
+        resolve({ allCount, total: labels.length, noneDisabled, button: document.getElementById("share").textContent,
+          notice: !document.getElementById("multiWindow").hidden });
+      };
+      go();
+    })`);
+    assert.equal(state.allCount, state.total, JSON.stringify(state));
+    assert.equal(state.noneDisabled, true, JSON.stringify(state));
+    assert.match(state.button, /\(2\)/, JSON.stringify(state));
+    assert.equal(state.notice, true, "the other-window notice is not shown");
+    await inPicker(`(document.getElementById("share").click(), true)`);
+    const r = await pending;
+    assert.ok(!r.isError, textOf(r));
+    assert.match(textOf(r), /shared 2 tabs/);
+    const ids = [...textOf(r).matchAll(/tabId (\d+)/g)].map((m) => Number(m[1]));
+    assert.equal(ids.length, 2, textOf(r));
+    const ctx = textOf(await tool("tabs_context_mcp", {}));
+    for (const id of ids) assert.match(ctx, new RegExp(`tabId ${id}`));
+    // Both tabs now sit in one window: the group's.
+    const windows = await inWorker(`Promise.all(${JSON.stringify(ids)}.map((id) => chrome.tabs.get(id))).then((t) => t.map((x) => x.windowId))`);
+    assert.equal(new Set(windows).size, 1, JSON.stringify(windows));
   });
 
   await step("request_user_tab: the user declines", async () => {
