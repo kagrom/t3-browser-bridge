@@ -13,7 +13,7 @@ import { listSockets, lineReader } from "../host/common.mjs";
 import { TOOLS, SERVER_INSTRUCTIONS } from "./tools.mjs";
 import { prepareArgs } from "./files.mjs";
 
-const SERVER_INFO = { name: "t3-chrome", version: "0.1.0" };
+const SERVER_INFO = { name: "t3-chrome", version: "0.2.0" };
 // One tab group per T3 thread when T3 tells us the thread id (Codex gets
 // T3CODE_THREAD_ID from T3); otherwise one per MCP server process.
 const SESSION = process.env.T3CODE_THREAD_ID
