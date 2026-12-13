@@ -1,0 +1,5 @@
+# Shows the "Sponsor" button on the repository page.
+# GitHub Sponsors: the button works once the account is approved at https://github.com/sponsors.
+github: [kagrom]
+# Ko-fi: uncomment and set the username after creating the account at https://ko-fi.com.
+# ko_fi: your-ko-fi-username
