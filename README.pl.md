@@ -6,7 +6,7 @@
 
 Dawna nazwa: T3 Chrome Bridge. Identyfikatory techniczne zostały bez zmian, więc istniejące instalacje działają dalej: serwer MCP `t3-chrome`, host natywny `com.t3code.chrome_bridge`, katalog `~/.t3-chrome-bridge` i repozytorium `t3-chrome-bridge`.
 
-Rozszerzenie przeglądarki i lokalny serwer MCP, dzięki którym agenci w T3 Code (Claude, Codex, OpenCode, Gemini w Antigravity) sterują **prawdziwym Chrome albo Operą użytkownika**, z jego zalogowaniami i ciasteczkami. Działa analogicznie do „Claude in Chrome” (analiza: [docs/ANALIZA-claude-in-chrome.md](docs/ANALIZA-claude-in-chrome.md)), ale bez konta Anthropic i bez chmury: wszystko zostaje na Twoim komputerze.
+Rozszerzenie przeglądarki i lokalny serwer MCP, dzięki którym agenci w T3 Code (Claude, Codex, OpenCode, Gemini w Antigravity) sterują **prawdziwym Chrome albo Operą użytkownika**, z jego zalogowaniami i ciasteczkami. Działa analogicznie do „Claude in Chrome”, ale bez konta Anthropic i bez chmury: wszystko zostaje na Twoim komputerze.
 
 ## Po co
 
