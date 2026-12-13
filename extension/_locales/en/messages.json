@@ -94,6 +94,12 @@
   "popupSaved": {
     "message": "Saved."
   },
+  "popupSupport": {
+    "message": "Support this project"
+  },
+  "popupSupportHint": {
+    "message": "Free and open source. Optional support via GitHub Sponsors."
+  },
   "approveTitle": {
     "message": "Allow access to this site?"
   },

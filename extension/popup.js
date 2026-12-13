@@ -6,6 +6,7 @@ const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => null);
 
 $("version").textContent = `v${chrome.runtime.getManifest().version}`;
+$("support").title = t("popupSupportHint");
 
 let currentTab = null;
 let sessions = [];

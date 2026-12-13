@@ -75,3 +75,8 @@ ul.sites button { padding: 3px 10px; font-size: 12px; }
 .empty-line { color: var(--muted); font-size: 12px; padding: 4px 0; }
 .save-row { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
 .save-row .note { margin: 0; }
+
+/* ---- footer ---- */
+.foot { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border); text-align: center; font-size: 12px; }
+.foot a { color: var(--muted); }
+.foot a:hover, .foot a:focus-visible { color: var(--accent); }
