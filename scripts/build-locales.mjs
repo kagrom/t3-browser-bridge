@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+// A literal dollar sign must be written as $$ (chrome.i18n syntax).
 const en = {
   extName: "T3 Browser Bridge",
   extDescription: "Lets coding agents in T3 Code use this browser, with per-site approval.",
@@ -38,8 +39,8 @@ const en = {
   popupBlockedPlaceholder: "*.bank.com\nmail.example.com",
   popupSave: "Save",
   popupSaved: "Saved.",
-  popupSupport: "Support this project",
-  popupSupportHint: "Free and open source. Optional support via GitHub Sponsors.",
+  popupSupport: "Top up my token tank $$",
+  popupSupportHint: "This extension is free. If it helps you, you can top up my tokens via GitHub Sponsors.",
   approveTitle: "Allow access to this site?",
   approveBody: "An agent in T3 Code ($1) wants to read and act on $2 in your browser, using your signed-in session.",
   approveBodyJs: "An agent in T3 Code ($1) wants to run JavaScript on $2 in your browser, using your signed-in session.",
@@ -111,8 +112,8 @@ const pl = {
   popupBlockedPlaceholder: "*.bank.pl\nmail.example.com",
   popupSave: "Zapisz",
   popupSaved: "Zapisano.",
-  popupSupport: "Wesprzyj projekt",
-  popupSupportHint: "Darmowy i z otwartym kodem. Dobrowolne wsparcie przez GitHub Sponsors.",
+  popupSupport: "Dolej tokenów do baku $$",
+  popupSupportHint: "Wtyczka jest darmowa. Jeśli Ci pomaga, możesz dolać tokenów do baku przez GitHub Sponsors.",
   approveTitle: "Zezwolić na dostęp do tej witryny?",
   approveBody: "Agent w T3 Code ($1) chce odczytywać witrynę $2 i wykonywać na niej działania w Twojej przeglądarce, w Twojej zalogowanej sesji.",
   approveBodyJs: "Agent w T3 Code ($1) chce uruchamiać JavaScript na witrynie $2 w Twojej przeglądarce, w Twojej zalogowanej sesji.",

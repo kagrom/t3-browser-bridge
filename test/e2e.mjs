@@ -708,6 +708,11 @@ try {
     assert.equal(shown.name, "Moja nazwa");
     assert.equal(shown.client, "e2e");
     assert.match(shown.meta, /tabs_context_mcp/);
+    // The support link shows a single "$" ($$ in messages.json) and has its hint.
+    const support = await inPopup(`({ text: document.getElementById("support").textContent, title: document.getElementById("support").title, href: document.getElementById("support").href })`);
+    assert.match(support.text, /[^$]\$$/);
+    assert.ok(support.title.includes("GitHub Sponsors"), support.title);
+    assert.equal(support.href, "https://github.com/sponsors/kagrom");
     // Rename through the form; an empty name brings back the T3 thread title.
     await inPopup(`(() => { const li = document.querySelector(".session"); li.querySelector(".rename").click(); li.querySelector(".rename-input").value = ""; li.querySelector(".rename-form").requestSubmit(); return true; })()`);
     await sleep(500);

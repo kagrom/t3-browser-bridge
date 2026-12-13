@@ -98,10 +98,10 @@
     "message": "Saved."
   },
   "popupSupport": {
-    "message": "Support this project"
+    "message": "Top up my token tank $$"
   },
   "popupSupportHint": {
-    "message": "Free and open source. Optional support via GitHub Sponsors."
+    "message": "This extension is free. If it helps you, you can top up my tokens via GitHub Sponsors."
   },
   "approveTitle": {
     "message": "Allow access to this site?"

@@ -98,10 +98,10 @@
     "message": "Zapisano."
   },
   "popupSupport": {
-    "message": "Wesprzyj projekt"
+    "message": "Dolej tokenów do baku $$"
   },
   "popupSupportHint": {
-    "message": "Darmowy i z otwartym kodem. Dobrowolne wsparcie przez GitHub Sponsors."
+    "message": "Wtyczka jest darmowa. Jeśli Ci pomaga, możesz dolać tokenów do baku przez GitHub Sponsors."
   },
   "approveTitle": {
     "message": "Zezwolić na dostęp do tej witryny?"
