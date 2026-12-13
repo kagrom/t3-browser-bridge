@@ -53,7 +53,7 @@
     "message": "Zezwalaj na wszystkie witryny"
   },
   "popupModeAllHint": {
-    "message": "Bez pytań o witryny. Blokady nadal działają, JavaScript nadal wymaga zgody."
+    "message": "Bez pytań o witryny. Blokady nadal działają; JavaScript pyta o każdą witrynę, chyba że wyłączysz to niżej."
   },
   "popupModeFull": {
     "message": "Pełny dostęp"
@@ -66,6 +66,9 @@
   },
   "popupJs": {
     "message": "Agent może uruchamiać JavaScript (zgoda dla każdej witryny)"
+  },
+  "popupJsNoPrompt": {
+    "message": "JavaScript bez pytań, na każdej witrynie poza zablokowanymi"
   },
   "popupAllowed": {
     "message": "Witryny dozwolone na stałe"

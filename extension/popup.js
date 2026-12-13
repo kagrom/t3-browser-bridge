@@ -252,11 +252,14 @@ function renderAccess() {
 }
 
 // Full access turns javascript_tool on everywhere, so the checkbox has no effect then.
+// "Without asking" exists only for "Allow all sites" with JavaScript on.
 function renderMode(mode) {
   const full = mode === "full";
   $("fullWarning").hidden = !full;
   $("js").disabled = full;
   $("js").checked = full || !!settings.jsEnabled;
+  $("jsNoPromptRow").hidden = !(mode === "allow_all" && settings.jsEnabled);
+  $("jsNoPrompt").checked = !!settings.jsNoPrompt;
 }
 
 for (const r of document.querySelectorAll('input[name="mode"]')) {
@@ -266,6 +269,7 @@ for (const r of document.querySelectorAll('input[name="mode"]')) {
   });
 }
 $("js").addEventListener("change", () => chrome.storage.local.set({ jsEnabled: $("js").checked }));
+$("jsNoPrompt").addEventListener("change", () => chrome.storage.local.set({ jsNoPrompt: $("jsNoPrompt").checked }));
 $("save").addEventListener("click", async () => {
   const blockedPatterns = $("blocked").value.split("\n").map((l) => l.trim()).filter(Boolean);
   await chrome.storage.local.set({ blockedPatterns });
@@ -285,7 +289,7 @@ $("resume").addEventListener("click", async () => {
 
 // ---------- refresh ----------
 async function loadSettings() {
-  settings = await chrome.storage.local.get(["mode", "jsEnabled", "allowedSites", "blockedPatterns", "paused"]);
+  settings = await chrome.storage.local.get(["mode", "jsEnabled", "jsNoPrompt", "allowedSites", "blockedPatterns", "paused"]);
 }
 
 async function refresh() {
@@ -299,7 +303,7 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== "local") return;
   await loadSettings();
   if ("paused" in changes || "mode" in changes) await renderStatus();
-  if ("mode" in changes || "jsEnabled" in changes || "allowedSites" in changes) renderAccess();
+  if ("mode" in changes || "jsEnabled" in changes || "jsNoPrompt" in changes || "allowedSites" in changes) renderAccess();
   if ("sessionNames" in changes) await renderSessions();
 });
 

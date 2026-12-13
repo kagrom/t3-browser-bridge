@@ -125,7 +125,7 @@ agent w T3 Code (Claude / Codex / OpenCode / Gemini)
 | `computer` | `screenshot`, `zoom`, kliknięcia, `hover`, `type`, `key`, `scroll`, `scroll_to`, `left_click_drag`, `wait` |
 | `read_console_messages`, `read_network_requests` | Konsola i ruch sieciowy karty |
 | `resize_window` | Rozmiar okna |
-| `javascript_tool` | JavaScript na stronie; domyślnie wyłączone, osobna zgoda na każdą witrynę |
+| `javascript_tool` | JavaScript na stronie; domyślnie wyłączone, osobna zgoda na każdą witrynę (w trybie „Zezwalaj na wszystkie” zgodę dla każdej witryny można wyłączyć) |
 | `browser_batch` | Kilka kroków w jednym wywołaniu |
 
 ## Bezpieczeństwo
@@ -146,8 +146,8 @@ Różnice wobec Claude in Chrome: nie ma sprawdzania kategorii adresów w chmurz
 ## Testy
 
 - `npm test`: przekaźnik MCP → gniazdo → host → atrapa rozszerzenia, kontrola uprawnień katalogu, sprawdzanie ścieżek dla `file_upload`, kilka przeglądarek naraz (domyślny Chrome, `list_browsers`, `switch_browser`, brak cichego przejścia po zamknięciu przeglądarki, przeładowanie rozszerzenia).
-- `npm run test:e2e`: prawdziwy Chrome for Testing (z pamięci podręcznej Playwright) na tymczasowym profilu, z rozszerzeniem i hostem. 35 kroków: zgoda, odmowa, zamknięte okno zgody, brak odpowiedzi na okno zgody, udostępnienie i odmowa udostępnienia karty, drzewo i maskowanie hasła, formularz, kliknięcie, konsola, zrzut karty w tle, nawigacja, blokada cudzych kart, `browser_batch`, `file_upload` (zwykłe pole, ukryte pole za przyciskiem, pole tworzone przy kliknięciu, obszar upuszczania, odrzucanie plików z kluczami), pełny dostęp (karta spoza grupy bez okna zgody, JavaScript, odsłonięte hasło, plik z kluczem, powrót do trybu „Pytaj”), nazwa sesji z tytułu wątku i zmiana nazwy grupy w Chrome, okienko (lista sesji, zmiana nazwy, odłączenie kart). Nie dotyka profilu Chrome użytkownika.
-- `node test/e2e.mjs /Applications/Opera.app/Contents/MacOS/Opera`: te same 33 kroki w Operze na tymczasowym profilu (rozszerzenie wczytywane przez DevTools, bo Opera pomija `--load-extension`; zamiast grup kart lista kart sesji; zmiana nazwy przez okienko). Opera czyta manifest hosta tylko z katalogu Chrome, więc test kładzie tam na czas przebiegu własny manifest `com.t3code.chrome_bridge_e2e.json` i usuwa go na końcu; prawdziwego manifestu nie zmienia.
+- `npm run test:e2e`: prawdziwy Chrome for Testing (z pamięci podręcznej Playwright) na tymczasowym profilu, z rozszerzeniem i hostem. 36 kroków: zgoda, odmowa, zamknięte okno zgody, brak odpowiedzi na okno zgody, udostępnienie i odmowa udostępnienia karty, drzewo i maskowanie hasła, formularz, kliknięcie, konsola, zrzut karty w tle, nawigacja, blokada cudzych kart, JavaScript bez pytań w trybie „Zezwalaj na wszystkie”, `browser_batch`, `file_upload` (zwykłe pole, ukryte pole za przyciskiem, pole tworzone przy kliknięciu, obszar upuszczania, odrzucanie plików z kluczami), pełny dostęp (karta spoza grupy bez okna zgody, JavaScript, odsłonięte hasło, plik z kluczem, powrót do trybu „Pytaj”), nazwa sesji z tytułu wątku i zmiana nazwy grupy w Chrome, okienko (lista sesji, zmiana nazwy, odłączenie kart). Nie dotyka profilu Chrome użytkownika.
+- `node test/e2e.mjs /Applications/Opera.app/Contents/MacOS/Opera`: te same 36 kroków w Operze na tymczasowym profilu (rozszerzenie wczytywane przez DevTools, bo Opera pomija `--load-extension`; zamiast grup kart lista kart sesji; zmiana nazwy przez okienko). Opera czyta manifest hosta tylko z katalogu Chrome, więc test kładzie tam na czas przebiegu własny manifest `com.t3code.chrome_bridge_e2e.json` i usuwa go na końcu; prawdziwego manifestu nie zmienia.
 
 ## Jak działa `file_upload`
 

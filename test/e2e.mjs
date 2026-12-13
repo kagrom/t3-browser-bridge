@@ -390,6 +390,20 @@ try {
     assert.match(textOf(r), /turned off/);
   });
 
+  await step("allow all + JavaScript without asking: javascript_tool runs with no approval window", async () => {
+    try {
+      await setExtensionSettings({ mode: "allow_all", jsEnabled: true, jsNoPrompt: true });
+      // A prompt would leave this call waiting; the session never approved JavaScript here.
+      const r = await tool("javascript_tool", { tabId, text: "document.title" });
+      assert.ok(!r.isError, textOf(r));
+      assert.match(textOf(r), /Bridge test page/);
+    } finally {
+      await setExtensionSettings({ mode: "ask", jsEnabled: false, jsNoPrompt: false });
+    }
+    const off = await tool("javascript_tool", { tabId, text: "1+1" });
+    assert.match(textOf(off), /turned off/);
+  });
+
   await step("tabs outside the session group are refused", async () => {
     const r = await tool("read_page", { tabId: tabId + 1000 });
     assert.equal(r.isError, true);

@@ -53,7 +53,7 @@
     "message": "Allow all sites"
   },
   "popupModeAllHint": {
-    "message": "No site prompts. Blocked sites still apply, JavaScript still needs approval."
+    "message": "No site prompts. Blocked sites still apply; JavaScript asks for each site unless you turn that off below."
   },
   "popupModeFull": {
     "message": "Full access"
@@ -66,6 +66,9 @@
   },
   "popupJs": {
     "message": "Allow agents to run JavaScript (approval per site)"
+  },
+  "popupJsNoPrompt": {
+    "message": "Run JavaScript without asking, on every site except blocked ones"
   },
   "popupAllowed": {
     "message": "Permanently allowed sites"

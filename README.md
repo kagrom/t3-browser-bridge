@@ -125,7 +125,7 @@ agent in T3 Code (Claude / Codex / OpenCode / Gemini)
 | `computer` | `screenshot`, `zoom`, clicks, `hover`, `type`, `key`, `scroll`, `scroll_to`, `left_click_drag`, `wait` |
 | `read_console_messages`, `read_network_requests` | The tab's console and network traffic |
 | `resize_window` | Window size |
-| `javascript_tool` | JavaScript in the page; off by default, separate approval for each site |
+| `javascript_tool` | JavaScript in the page; off by default, separate approval for each site (with "Allow all sites" you can turn the per-site approval off) |
 | `browser_batch` | Several steps in one call |
 
 ## Security
@@ -146,8 +146,8 @@ Differences from Claude in Chrome: no cloud-based URL category check, no remote 
 ## Tests
 
 - `npm test`: MCP relay → socket → host → mock extension, directory permission checks, path checks for `file_upload`, several browsers at once (default Chrome, `list_browsers`, `switch_browser`, no silent switch after a browser is closed, extension reload).
-- `npm run test:e2e`: a real Chrome for Testing (from the Playwright cache) on a temporary profile, with the extension and the host. 35 steps: approval, denial, closed approval window, no answer to the approval window, sharing a tab and refusing to share it, tree and password masking, form, click, console, screenshot of a background tab, navigation, blocking other tabs, `browser_batch`, `file_upload` (plain input, hidden input behind a button, input created on click, drop zone, rejecting key files), full access (tab outside the group without an approval window, JavaScript, unmasked password, key file, return to "Ask" mode), session name from the thread title and renaming the group in Chrome, popup (session list, renaming, detaching tabs). It does not touch the user's Chrome profile.
-- `node test/e2e.mjs /Applications/Opera.app/Contents/MacOS/Opera`: 33 of the same steps in Opera on a temporary profile (the extension is loaded through DevTools, because Opera ignores `--load-extension`; instead of tab groups, a list of session tabs; renaming through the popup). Opera reads the host manifest only from Chrome's directory, so for the duration of the run the test puts its own manifest `com.t3code.chrome_bridge_e2e.json` there and removes it at the end; the real manifest is not changed.
+- `npm run test:e2e`: a real Chrome for Testing (from the Playwright cache) on a temporary profile, with the extension and the host. 36 steps: approval, denial, closed approval window, no answer to the approval window, sharing a tab and refusing to share it, tree and password masking, form, click, console, screenshot of a background tab, navigation, blocking other tabs, JavaScript without asking in "Allow all sites", `browser_batch`, `file_upload` (plain input, hidden input behind a button, input created on click, drop zone, rejecting key files), full access (tab outside the group without an approval window, JavaScript, unmasked password, key file, return to "Ask" mode), session name from the thread title and renaming the group in Chrome, popup (session list, renaming, detaching tabs). It does not touch the user's Chrome profile.
+- `node test/e2e.mjs /Applications/Opera.app/Contents/MacOS/Opera`: all 36 steps in Opera on a temporary profile (the extension is loaded through DevTools, because Opera ignores `--load-extension`; instead of tab groups, a list of session tabs; renaming through the popup). Opera reads the host manifest only from Chrome's directory, so for the duration of the run the test puts its own manifest `com.t3code.chrome_bridge_e2e.json` there and removes it at the end; the real manifest is not changed.
 
 ## How `file_upload` works
 

@@ -8,9 +8,12 @@
 // allowedSites     - { "example.com": { js: false } } granted with "Always allow"
 // blockedPatterns  - wildcard host/path patterns the agent may never open
 // jsEnabled        - javascript_tool is off unless the user turns it on
+// jsNoPrompt       - with mode "allow_all" and jsEnabled: javascript_tool runs
+//                    on every site without a per-site prompt (blocked patterns apply)
 export const settings = {
   mode: "ask",
   jsEnabled: false,
+  jsNoPrompt: false,
   allowedSites: {},
   blockedPatterns: [],
   paused: false,
@@ -97,7 +100,7 @@ export async function checkPermission(url, kind, ctx) {
 
   const site = settings.allowedSites[host];
   if (kind === "site" && (settings.mode === "allow_all" || site)) return null;
-  if (kind === "js" && site?.js) return null;
+  if (kind === "js" && (site?.js || (settings.mode === "allow_all" && settings.jsNoPrompt))) return null;
 
   const key = kind === "js" ? `${host}#js` : host;
   if (sessionGrants.get(ctx.session)?.has(key)) return null;
