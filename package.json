@@ -1,8 +1,8 @@
 {
   "name": "t3-chrome-bridge",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
-  "description": "Chrome extension + MCP server that lets agents in T3 Code control the user's real Chrome (analogous to Claude in Chrome).",
+  "description": "Browser extension (Chrome, Opera) + MCP server that lets agents in T3 Code control the user's real browser (analogous to Claude in Chrome).",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {

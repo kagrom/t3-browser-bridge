@@ -540,6 +540,36 @@ try {
     assert.equal(r.isError, true);
     assert.match(textOf(r), /explicitly declined/);
   });
+  await step("closed approval prompt is reported as closed, not as a click on Deny", async () => {
+    const pending = tool("navigate", { tabId, url: `http://localhost:${server.address().port}/?closed` });
+    let prompt;
+    for (let i = 0; i < 100 && !prompt; i++) {
+      const targets = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)).json();
+      prompt = targets.find((x) => x.url.includes("/approve.html"));
+      if (!prompt) await sleep(100);
+    }
+    assert.ok(prompt, "approval popup did not appear");
+    await fetch(`http://127.0.0.1:${devtoolsPort}/json/close/${prompt.id}`);
+    const r = await pending;
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /closed the approval prompt/);
+    assert.ok(!/explicitly declined/.test(textOf(r)), textOf(r));
+  });
+  await step("unanswered approval prompt times out with its own message", async () => {
+    await setExtensionSettings({ approvalTimeoutSec: 2 });
+    try {
+      const r = await tool("navigate", { tabId, url: `http://localhost:${server.address().port}/?timeout` });
+      assert.equal(r.isError, true);
+      assert.match(textOf(r), /Nobody answered the approval prompt for localhost within 2 seconds/);
+      assert.match(textOf(r), /not a refusal/);
+      assert.ok(!/explicitly declined/.test(textOf(r)), textOf(r));
+      await sleep(300);
+      const targets = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)).json();
+      assert.ok(!targets.some((x) => x.url.includes("/approve.html")), "approval popup left open after timeout");
+    } finally {
+      await setExtensionSettings({ approvalTimeoutSec: 120 }).catch(() => {});
+    }
+  });
   await step("request_user_tab: the user picks an open tab, the agent can use it", async () => {
     // A tab the "user" opened, outside any agent group, on a not yet approved host.
     const userUrl = `http://localhost:${server.address().port}/?user-tab`;

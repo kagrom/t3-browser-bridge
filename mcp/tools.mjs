@@ -2,7 +2,7 @@
 // "Claude in Chrome" MCP tools, so prompts and habits carry over.
 const tabId = { type: "number", description: "Tab id from tabs_context_mcp. Required: only tabs in this session's group are allowed, or any tab when the user turned on full access." };
 
-export const SERVER_INSTRUCTIONS = `T3 Chrome Bridge: controls the user's real browser - Google Chrome or Opera, with their sign-ins and cookies - through a browser extension.
+export const SERVER_INSTRUCTIONS = `T3 Browser Bridge: controls the user's real browser - Google Chrome or Opera, with their sign-ins and cookies - through a browser extension.
 - The session works in one browser; tabs_context_mcp says which. If the user names a browser ("in Opera", "w Operze", "in Chrome"), call switch_browser first. Never switch browsers on your own; if a tool says the session's browser is not connected, ask the user.
 - Start every task with tabs_context_mcp to get tab ids. You may only use tabs in your own tab group (unless the user turned on full access: tabs_context_mcp then also lists their other tabs); open new ones with tabs_create_mcp (or createIfEmpty: true). Never reuse tab ids from an earlier session.
 - If the user refers to a page or window they already have open ("this tab", "the page I have open", "in my Jira tab") and it is not in your group, call request_user_tab: the user picks the tab (or several tabs) in the browser and they join your group. The user may also share a tab on their own; it then shows up in tabs_context_mcp.
@@ -16,13 +16,13 @@ export const SERVER_INSTRUCTIONS = `T3 Chrome Bridge: controls the user's real b
 export const TOOLS = [
   {
     name: "browser_status",
-    description: "Check whether the browser and the T3 Chrome Bridge extension are connected, and which browser this session works in.",
+    description: "Check whether the browser and the T3 Browser Bridge extension are connected, and which browser this session works in.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
   },
   {
     name: "list_browsers",
-    description: "List the browsers with the T3 Chrome Bridge extension that are connected now (e.g. Chrome and Opera), and which one this session works in.",
+    description: "List the browsers with the T3 Browser Bridge extension that are connected now (e.g. Chrome and Opera), and which one this session works in.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
   },

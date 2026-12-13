@@ -93,7 +93,7 @@ fs.writeFileSync(
 // 3. Native messaging host manifest for each installed Chromium browser.
 const hostManifest = {
   name: HOST_NAME,
-  description: "T3 Chrome Bridge native host",
+  description: "T3 Browser Bridge native host",
   path: launcher,
   type: "stdio",
   allowed_origins: [`chrome-extension://${extensionId}/`],

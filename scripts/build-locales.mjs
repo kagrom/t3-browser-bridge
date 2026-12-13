@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const en = {
-  extName: "T3 Chrome Bridge",
+  extName: "T3 Browser Bridge",
   extDescription: "Lets coding agents in T3 Code use this browser, with per-site approval.",
   commandStop: "Stop T3 Code agents in this browser",
   stopButton: "Stop",
@@ -77,7 +77,7 @@ const en = {
 };
 
 const pl = {
-  extName: "T3 Chrome Bridge",
+  extName: "T3 Browser Bridge",
   extDescription: "Pozwala agentom w T3 Code korzystać z tej przeglądarki, za zgodą na każdą witrynę.",
   commandStop: "Zatrzymaj agentów T3 Code w tej przeglądarce",
   stopButton: "Zatrzymaj",

@@ -13,7 +13,7 @@ import { listSockets, lineReader, BRIDGE_DIR, bridgeDirIsSafe } from "../host/co
 import { TOOLS, SERVER_INSTRUCTIONS } from "./tools.mjs";
 import { prepareArgs } from "./files.mjs";
 
-const SERVER_INFO = { name: "t3-chrome", version: "0.3.0" };
+const SERVER_INFO = { name: "t3-chrome", version: "0.3.1" };
 // One tab group per T3 thread when T3 tells us the thread id (Codex gets
 // T3CODE_THREAD_ID from T3); otherwise one per MCP server process.
 const SESSION = process.env.T3CODE_THREAD_ID
@@ -83,7 +83,7 @@ let connecting = null;
 let nextId = 1;
 
 const NOT_CONNECTED =
-  'The T3 Chrome Bridge extension is not connected. Open Google Chrome (or Opera) with the "T3 Chrome Bridge" extension enabled, then retry.';
+  'The T3 Browser Bridge extension is not connected. Open Google Chrome (or Opera) with the "T3 Browser Bridge" extension enabled, then retry.';
 
 // Older extensions send only "Chrome/x.y" (Opera's UA has " OPR/").
 function browserName(ext) {

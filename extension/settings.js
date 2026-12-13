@@ -14,6 +14,8 @@ export const settings = {
   allowedSites: {},
   blockedPatterns: [],
   paused: false,
+  // Seconds the approval prompt waits for an answer (no UI; tests shorten it).
+  approvalTimeoutSec: 120,
 };
 
 export const isFullAccess = () => settings.mode === "full";
@@ -27,7 +29,6 @@ export async function loadSettings() {
 const sessionGrants = new Map(); // session -> Set("host" | "host#js")
 const pendingApprovals = new Map(); // approvalId -> { resolve, key }
 const inflight = new Map(); // `${session}|${key}` -> Promise<boolean>
-const APPROVAL_TIMEOUT_MS = 120_000;
 
 // The user shared a tab with this session: its site counts as approved for it.
 export function grantSession(session, host) {
@@ -82,16 +83,16 @@ export function isNeutralUrl(url) {
  */
 export async function checkPermission(url, kind, ctx) {
   if (settings.paused) {
-    return "The user stopped browser control in this browser. Ask the user to resume it in the T3 Chrome Bridge popup.";
+    return "The user stopped browser control in this browser. Ask the user to resume it in the T3 Browser Bridge popup.";
   }
   const full = isFullAccess();
   if (kind === "js" && !settings.jsEnabled && !full) {
-    return "javascript_tool is turned off. The user can turn it on in the T3 Chrome Bridge options.";
+    return "javascript_tool is turned off. The user can turn it on in the T3 Browser Bridge options.";
   }
   if (isNeutralUrl(url)) return null;
   const host = hostOf(url);
   if (!host) return `This page (${url.slice(0, 80)}) cannot be controlled by the extension.`;
-  if (isBlocked(url)) return `The user blocked ${host} in T3 Chrome Bridge. Do not try to reach it another way.`;
+  if (isBlocked(url)) return `The user blocked ${host} in T3 Browser Bridge. Do not try to reach it another way.`;
   if (full) return null;
 
   const site = settings.allowedSites[host];
@@ -108,10 +109,29 @@ export async function checkPermission(url, kind, ctx) {
       askUser({ host, kind, key, ctx }).finally(() => inflight.delete(flightKey)),
     );
   }
-  const allowed = await inflight.get(flightKey);
-  return allowed
-    ? null
-    : `The user has explicitly declined access to ${host}${kind === "js" ? " (JavaScript)" : ""}. Do not attempt workarounds; ask the user how to proceed.`;
+  const outcome = await inflight.get(flightKey);
+  return outcome === "allowed" ? null : approvalError(outcome, host, kind);
+}
+
+// Only a click on "Deny" is an explicit refusal. An unanswered or closed prompt
+// says so, so the agent does not tell the user they refused.
+function approvalError(outcome, host, kind) {
+  const what = `${host}${kind === "js" ? " (JavaScript)" : ""}`;
+  switch (outcome) {
+    case "timeout":
+      return `Nobody answered the approval prompt for ${what} within ${approvalTimeoutSec()} seconds; the user may be away from the computer. This is not a refusal. Ask the user to watch for the prompt in the browser, then retry, or to allow the site in the T3 Browser Bridge options.`;
+    case "closed":
+      return `The user closed the approval prompt for ${what} without allowing it. Do not attempt workarounds; ask the user how to proceed.`;
+    case "error":
+      return `The approval prompt for ${what} could not be opened in this browser. Ask the user to allow the site in the T3 Browser Bridge options, then retry.`;
+    default:
+      return `The user has explicitly declined access to ${what}. Do not attempt workarounds; ask the user how to proceed.`;
+  }
+}
+
+function approvalTimeoutSec() {
+  const s = Number(settings.approvalTimeoutSec);
+  return Number.isFinite(s) && s > 0 ? s : 120;
 }
 
 async function askUser({ host, kind, key, ctx }) {
@@ -120,9 +140,9 @@ async function askUser({ host, kind, key, ctx }) {
   return new Promise((resolve) => {
     // Register before opening the window: a fast click must not be lost.
     let winId = null;
-    const timer = setTimeout(() => finish("deny"), APPROVAL_TIMEOUT_MS);
+    const timer = setTimeout(() => finish("timeout"), approvalTimeoutSec() * 1000);
     const onClosed = (wid) => {
-      if (wid === winId) finish("deny");
+      if (wid === winId) finish("closed");
     };
     pendingApprovals.set(id, { finish });
     chrome.windows.onRemoved.addListener(onClosed);
@@ -132,7 +152,7 @@ async function askUser({ host, kind, key, ctx }) {
         winId = win.id;
         if (!pendingApprovals.has(id)) chrome.windows.remove(win.id).catch(() => {});
       })
-      .catch(() => finish("deny"));
+      .catch(() => finish("error"));
     async function finish(decision) {
       if (!pendingApprovals.has(id)) return;
       pendingApprovals.delete(id);
@@ -148,7 +168,7 @@ async function askUser({ host, kind, key, ctx }) {
         settings.allowedSites = sites;
         await chrome.storage.local.set({ allowedSites: sites });
       }
-      resolve(decision === "once" || decision === "always");
+      resolve(decision === "once" || decision === "always" ? "allowed" : decision);
     }
   });
 }

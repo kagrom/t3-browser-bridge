@@ -1,4 +1,4 @@
-// T3 Chrome Bridge - service worker.
+// T3 Browser Bridge - service worker.
 // Native host <-> tool router. Every agent session (one T3 thread) gets its
 // own tab group and may only touch tabs in that group. Sites need user
 // approval (once per session or always). No network access of its own.

@@ -1,4 +1,6 @@
-# T3 Chrome Bridge
+# T3 Browser Bridge
+
+Dawna nazwa: T3 Chrome Bridge. Identyfikatory techniczne zostały bez zmian, więc istniejące instalacje działają dalej: serwer MCP `t3-chrome`, host natywny `com.t3code.chrome_bridge`, katalog `~/.t3-chrome-bridge` i repozytorium `t3-chrome-bridge`.
 
 Rozszerzenie przeglądarki i lokalny serwer MCP, dzięki którym agenci w T3 Code (Claude, Codex, OpenCode, Gemini w Antigravity) sterują **prawdziwym Chrome albo Operą użytkownika**, z jego zalogowaniami i ciasteczkami. Działa analogicznie do „Claude in Chrome” (analiza: [docs/ANALIZA-claude-in-chrome.md](docs/ANALIZA-claude-in-chrome.md)), ale bez konta Anthropic i bez chmury: wszystko zostaje na Twoim komputerze.
 
@@ -124,7 +126,7 @@ agent w T3 Code (Claude / Codex / OpenCode / Gemini)
 
 ## Bezpieczeństwo
 
-- **Zgoda na witrynę.** Każda nowa witryna otwiera okno z trzema wyborami: „Zezwól w tej sesji”, „Zawsze zezwalaj”, „Odmów”. Brak odpowiedzi przez 2 minuty oznacza odmowę. Po odmowie agent dostaje komunikat, żeby nie szukał obejścia.
+- **Zgoda na witrynę.** Każda nowa witryna otwiera okno z trzema wyborami: „Zezwól w tej sesji”, „Zawsze zezwalaj”, „Odmów”. Po kliknięciu „Odmów” albo zamknięciu okna agent dostaje komunikat, żeby nie szukał obejścia. Brak odpowiedzi przez 2 minuty też blokuje dostęp, ale agent dostaje wtedy osobny komunikat: to nie odmowa, użytkownik może być z dala od komputera, więc agent ma poprosić o ponowną próbę albo o dodanie witryny do dozwolonych.
 - **Blokady.** Listę zablokowanych witryn (wzorce z `*`) ustawia się w okienku rozszerzenia.
 - **Maskowanie.** Hasła, pola ukryte, dane kart i kody jednorazowe są maskowane w `read_page`.
 - **Pełny dostęp.** Trzecia opcja w „Dostęp do witryn” wyłącza zabezpieczenia: bez okien zgody, `javascript_tool` na każdej witrynie (bez zaznaczania pola i bez osobnej zgody), dostęp do wszystkich otwartych kart (także spoza grupy agenta; `tabs_context_mcp` je wypisuje), wartości haseł i danych kart widoczne w `read_page` i `find`, `file_upload` przyjmuje pliki z kluczami. Nadal działają lista zablokowanych witryn i przycisk „Zatrzymaj”. Gdy pełny dostęp jest włączony, ikona rozszerzenia ma plakietkę „ALL”.
@@ -138,7 +140,7 @@ Różnice wobec Claude in Chrome: nie ma sprawdzania kategorii adresów w chmurz
 ## Testy
 
 - `npm test`: przekaźnik MCP → gniazdo → host → atrapa rozszerzenia, kontrola uprawnień katalogu, sprawdzanie ścieżek dla `file_upload`, kilka przeglądarek naraz (domyślny Chrome, `list_browsers`, `switch_browser`, brak cichego przejścia po zamknięciu przeglądarki, przeładowanie rozszerzenia).
-- `npm run test:e2e`: prawdziwy Chrome for Testing (z pamięci podręcznej Playwright) na tymczasowym profilu, z rozszerzeniem i hostem. 33 kroki: zgoda, odmowa, udostępnienie i odmowa udostępnienia karty, drzewo i maskowanie hasła, formularz, kliknięcie, konsola, zrzut karty w tle, nawigacja, blokada cudzych kart, `browser_batch`, `file_upload` (zwykłe pole, ukryte pole za przyciskiem, pole tworzone przy kliknięciu, obszar upuszczania, odrzucanie plików z kluczami), pełny dostęp (karta spoza grupy bez okna zgody, JavaScript, odsłonięte hasło, plik z kluczem, powrót do trybu „Pytaj”), nazwa sesji z tytułu wątku i zmiana nazwy grupy w Chrome, okienko (lista sesji, zmiana nazwy, odłączenie kart). Nie dotyka profilu Chrome użytkownika.
+- `npm run test:e2e`: prawdziwy Chrome for Testing (z pamięci podręcznej Playwright) na tymczasowym profilu, z rozszerzeniem i hostem. 35 kroków: zgoda, odmowa, zamknięte okno zgody, brak odpowiedzi na okno zgody, udostępnienie i odmowa udostępnienia karty, drzewo i maskowanie hasła, formularz, kliknięcie, konsola, zrzut karty w tle, nawigacja, blokada cudzych kart, `browser_batch`, `file_upload` (zwykłe pole, ukryte pole za przyciskiem, pole tworzone przy kliknięciu, obszar upuszczania, odrzucanie plików z kluczami), pełny dostęp (karta spoza grupy bez okna zgody, JavaScript, odsłonięte hasło, plik z kluczem, powrót do trybu „Pytaj”), nazwa sesji z tytułu wątku i zmiana nazwy grupy w Chrome, okienko (lista sesji, zmiana nazwy, odłączenie kart). Nie dotyka profilu Chrome użytkownika.
 - `node test/e2e.mjs /Applications/Opera.app/Contents/MacOS/Opera`: te same 33 kroki w Operze na tymczasowym profilu (rozszerzenie wczytywane przez DevTools, bo Opera pomija `--load-extension`; zamiast grup kart lista kart sesji; zmiana nazwy przez okienko). Opera czyta manifest hosta tylko z katalogu Chrome, więc test kładzie tam na czas przebiegu własny manifest `com.t3code.chrome_bridge_e2e.json` i usuwa go na końcu; prawdziwego manifestu nie zmienia.
 
 ## Jak działa `file_upload`

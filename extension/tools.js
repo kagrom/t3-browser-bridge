@@ -118,7 +118,7 @@ async function createTabInGroup(session, url) {
 // needed) and approves its site for this session: the user picked it.
 export async function adoptTab(session, tabId) {
   const tab = await chrome.tabs.get(tabId);
-  if (isBlocked(tab.url || "")) throw new Error(`The user blocked ${hostOf(tab.url)} in T3 Chrome Bridge.`);
+  if (isBlocked(tab.url || "")) throw new Error(`The user blocked ${hostOf(tab.url)} in T3 Browser Bridge.`);
   await addToSession(session, tab);
   grantSession(session, hostOf(tab.url || ""));
   return chrome.tabs.get(tabId);
@@ -951,7 +951,7 @@ export async function executeTool(name, args, ctx) {
   const handler = HANDLERS[name];
   if (!handler) return fail(`Unknown tool: ${name}`);
   if (settings.paused) {
-    return fail("The user stopped browser control in this browser. Ask the user to resume it in the T3 Chrome Bridge popup.");
+    return fail("The user stopped browser control in this browser. Ask the user to resume it in the T3 Browser Bridge popup.");
   }
   const tabId = typeof args.tabId === "number" ? args.tabId : null;
   const tab = tabId !== null && name !== "browser_batch" ? await ownedTab(tabId, ctx.session).catch(() => null) : null;
