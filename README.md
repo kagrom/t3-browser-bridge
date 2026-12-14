@@ -166,7 +166,7 @@ agent in T3 Code (Claude / Codex / OpenCode / Gemini)
 ## Security
 
 - **Site approval.** Each new site opens a window with three choices: "Allow for this session", "Always allow", "Deny". After "Deny" or closing the window, the agent is told not to look for a workaround. No answer within 2 minutes also blocks access, but the agent then gets a different message: this is not a refusal, the user may be away from the computer, so the agent should ask to try again or to add the site to the allowed list.
-- **Blocking.** The list of blocked sites (patterns with `*`) is set in the extension popup.
+- **Blocking.** The list of blocked sites (patterns with `*`) is set in the extension popup. `*.bank.com` blocks bank.com and all its subdomains.
 - **Masking.** Passwords, hidden fields, card data and one-time codes are masked in `read_page`.
 - **Full access.** The third option under "Access level" turns off the safeguards: no approval windows, `javascript_tool` on every site (without the checkbox and without separate approval), access to all open tabs (also outside the agent's group; `tabs_context_mcp` lists them), password and card values visible in `read_page` and `find`, and `file_upload` accepts key files. The blocked sites list and the "Stop" button still apply. While full access is on, the extension icon shows an "ALL" badge.
 - **Stopping.** The frame and "Stop" button on the controlled tab, the Alt+Shift+S shortcut and the button in the popup stop all agents. Control can be resumed only in the popup.
@@ -180,8 +180,18 @@ Differences from Claude in Chrome: no cloud-based URL category check, no remote 
 
 ## Tests
 
-- `npm test`: MCP relay → socket → host → mock extension, directory permission checks, path checks for `file_upload`, several browsers at once (default Chrome, `list_browsers`, `switch_browser`, no silent switch after a browser is closed, extension reload).
-- `npm run test:e2e`: a real Chrome for Testing (from the Playwright cache) on a temporary profile, with the extension and the host. 36 steps: approval, denial, closed approval window, no answer to the approval window, sharing a tab and refusing to share it, tree and password masking, form, click, console, screenshot of a background tab, navigation, blocking other tabs, JavaScript without asking in "Allow all sites", `browser_batch`, `file_upload` (plain input, hidden input behind a button, input created on click, drop zone, rejecting key files), full access (tab outside the group without an approval window, JavaScript, unmasked password, key file, return to "Ask" mode), session name from the thread title and renaming the group in Chrome, popup (session list, renaming, detaching tabs). It does not touch the user's Chrome profile.
+`npm test` runs the unit and integration tests (Node's built-in test runner, no dependencies). GitHub Actions runs them on Linux and macOS with Node 20 and 22 for every push and pull request.
+
+- `test/bridge.test.mjs`: MCP relay → socket → host → mock extension, directory permission checks, several browsers at once (default Chrome, `list_browsers`, `switch_browser`, no silent switch after a browser is closed, extension reload).
+- `test/files.test.mjs`: path checks for `file_upload` (symbolic links, missing files, key and password files).
+- `test/settings.test.mjs`: site rules: host parsing, pages that need no approval, the blocked sites list (wildcards, look-alike hosts, paths).
+- `test/keys.test.mjs`: key chords of the `computer` tool (sequences, modifiers, editing shortcuts, errors).
+- `test/install.test.mjs`: the installer on a copy of the repository and a fake home directory: stable extension ID, no change to tracked files, repeat runs, uninstall, Opera.
+- `test/static.test.mjs`: the repository itself: same version in `manifest.json` and `package.json`, the extension ID, the reviewed permission set, no network access or remote code in the extension, translations generated and complete in both languages, every MCP tool handled and documented.
+
+The end-to-end tests drive a real browser and run locally:
+
+- `npm run test:e2e`: a real Chrome for Testing (from the Playwright cache) on a temporary profile, with the extension and the host. 36 steps: approval, denial, closed approval window, no answer to the approval window, sharing a tab and refusing to share it, tree and password masking, form, click, console, screenshot of a background tab, navigation, blocking other tabs, JavaScript without asking in "Allow all sites", `browser_batch`, `file_upload` (plain input, hidden input behind a button, input created on click, drop zone, rejecting key files), full access (tab outside the group without an approval window, JavaScript, unmasked password, key file, return to "Ask" mode), session name from the thread title and renaming the group in Chrome, popup (session list, renaming, detaching tabs, the support link). It does not touch the user's Chrome profile.
 - `node test/e2e.mjs /Applications/Opera.app/Contents/MacOS/Opera`: all 36 steps in Opera on a temporary profile (the extension is loaded through DevTools, because Opera ignores `--load-extension`; instead of tab groups, a list of session tabs; renaming through the popup). Opera reads the host manifest only from Chrome's directory, so for the duration of the run the test puts its own manifest `com.t3code.chrome_bridge_e2e.json` there and removes it at the end; the real manifest is not changed.
 
 ## How `file_upload` works

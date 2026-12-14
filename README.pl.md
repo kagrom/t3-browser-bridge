@@ -166,7 +166,7 @@ agent w T3 Code (Claude / Codex / OpenCode / Gemini)
 ## Bezpieczeństwo
 
 - **Zgoda na witrynę.** Każda nowa witryna otwiera okno z trzema wyborami: „Zezwól w tej sesji”, „Zawsze zezwalaj”, „Odmów”. Po kliknięciu „Odmów” albo zamknięciu okna agent dostaje komunikat, żeby nie szukał obejścia. Brak odpowiedzi przez 2 minuty też blokuje dostęp, ale agent dostaje wtedy osobny komunikat: to nie odmowa, użytkownik może być z dala od komputera, więc agent ma poprosić o ponowną próbę albo o dodanie witryny do dozwolonych.
-- **Blokady.** Listę zablokowanych witryn (wzorce z `*`) ustawia się w okienku rozszerzenia.
+- **Blokady.** Listę zablokowanych witryn (wzorce z `*`) ustawia się w okienku rozszerzenia. `*.bank.com` blokuje bank.com i wszystkie jego subdomeny.
 - **Maskowanie.** Hasła, pola ukryte, dane kart i kody jednorazowe są maskowane w `read_page`.
 - **Pełny dostęp.** Trzecia opcja w „Dostęp do witryn” wyłącza zabezpieczenia: bez okien zgody, `javascript_tool` na każdej witrynie (bez zaznaczania pola i bez osobnej zgody), dostęp do wszystkich otwartych kart (także spoza grupy agenta; `tabs_context_mcp` je wypisuje), wartości haseł i danych kart widoczne w `read_page` i `find`, `file_upload` przyjmuje pliki z kluczami. Nadal działają lista zablokowanych witryn i przycisk „Zatrzymaj”. Gdy pełny dostęp jest włączony, ikona rozszerzenia ma plakietkę „ALL”.
 - **Zatrzymanie.** Ramka i przycisk „Zatrzymaj” na sterowanej karcie, skrót Alt+Shift+S i przycisk w okienku zatrzymują wszystkich agentów. Wznowienie jest możliwe tylko w okienku.
@@ -180,8 +180,18 @@ Różnice wobec Claude in Chrome: nie ma sprawdzania kategorii adresów w chmurz
 
 ## Testy
 
-- `npm test`: przekaźnik MCP → gniazdo → host → atrapa rozszerzenia, kontrola uprawnień katalogu, sprawdzanie ścieżek dla `file_upload`, kilka przeglądarek naraz (domyślny Chrome, `list_browsers`, `switch_browser`, brak cichego przejścia po zamknięciu przeglądarki, przeładowanie rozszerzenia).
-- `npm run test:e2e`: prawdziwy Chrome for Testing (z pamięci podręcznej Playwright) na tymczasowym profilu, z rozszerzeniem i hostem. 36 kroków: zgoda, odmowa, zamknięte okno zgody, brak odpowiedzi na okno zgody, udostępnienie i odmowa udostępnienia karty, drzewo i maskowanie hasła, formularz, kliknięcie, konsola, zrzut karty w tle, nawigacja, blokada cudzych kart, JavaScript bez pytań w trybie „Zezwalaj na wszystkie”, `browser_batch`, `file_upload` (zwykłe pole, ukryte pole za przyciskiem, pole tworzone przy kliknięciu, obszar upuszczania, odrzucanie plików z kluczami), pełny dostęp (karta spoza grupy bez okna zgody, JavaScript, odsłonięte hasło, plik z kluczem, powrót do trybu „Pytaj”), nazwa sesji z tytułu wątku i zmiana nazwy grupy w Chrome, okienko (lista sesji, zmiana nazwy, odłączenie kart). Nie dotyka profilu Chrome użytkownika.
+`npm test` uruchamia testy jednostkowe i integracyjne (wbudowany mechanizm testów Node, bez zależności). GitHub Actions uruchamia je na Linuksie i macOS z Node 20 i 22 przy każdym pushu i pull requeście.
+
+- `test/bridge.test.mjs`: przekaźnik MCP → gniazdo → host → atrapa rozszerzenia, kontrola uprawnień katalogu, kilka przeglądarek naraz (domyślny Chrome, `list_browsers`, `switch_browser`, brak cichego przejścia po zamknięciu przeglądarki, przeładowanie rozszerzenia).
+- `test/files.test.mjs`: sprawdzanie ścieżek dla `file_upload` (dowiązania, brakujące pliki, pliki z kluczami i hasłami).
+- `test/settings.test.mjs`: zasady witryn: odczyt hosta, strony bez zgody, lista zablokowanych witryn (wzorce z `*`, podobne adresy, ścieżki).
+- `test/keys.test.mjs`: skróty klawiszowe narzędzia `computer` (sekwencje, modyfikatory, skróty edycji, błędy).
+- `test/install.test.mjs`: instalator na kopii repozytorium i sztucznym katalogu domowym: stały identyfikator rozszerzenia, brak zmian w plikach śledzonych przez git, ponowne uruchomienie, odinstalowanie, Opera.
+- `test/static.test.mjs`: samo repozytorium: ta sama wersja w `manifest.json` i `package.json`, identyfikator rozszerzenia, zatwierdzony zestaw uprawnień, brak dostępu do sieci i zdalnego kodu w rozszerzeniu, tłumaczenia wygenerowane i kompletne w obu językach, każde narzędzie MCP obsłużone i opisane.
+
+Testy end-to-end sterują prawdziwą przeglądarką i uruchamia się je lokalnie:
+
+- `npm run test:e2e`: prawdziwy Chrome for Testing (z pamięci podręcznej Playwright) na tymczasowym profilu, z rozszerzeniem i hostem. 36 kroków: zgoda, odmowa, zamknięte okno zgody, brak odpowiedzi na okno zgody, udostępnienie i odmowa udostępnienia karty, drzewo i maskowanie hasła, formularz, kliknięcie, konsola, zrzut karty w tle, nawigacja, blokada cudzych kart, JavaScript bez pytań w trybie „Zezwalaj na wszystkie”, `browser_batch`, `file_upload` (zwykłe pole, ukryte pole za przyciskiem, pole tworzone przy kliknięciu, obszar upuszczania, odrzucanie plików z kluczami), pełny dostęp (karta spoza grupy bez okna zgody, JavaScript, odsłonięte hasło, plik z kluczem, powrót do trybu „Pytaj”), nazwa sesji z tytułu wątku i zmiana nazwy grupy w Chrome, okienko (lista sesji, zmiana nazwy, odłączenie kart, link do wsparcia). Nie dotyka profilu Chrome użytkownika.
 - `node test/e2e.mjs /Applications/Opera.app/Contents/MacOS/Opera`: te same 36 kroków w Operze na tymczasowym profilu (rozszerzenie wczytywane przez DevTools, bo Opera pomija `--load-extension`; zamiast grup kart lista kart sesji; zmiana nazwy przez okienko). Opera czyta manifest hosta tylko z katalogu Chrome, więc test kładzie tam na czas przebiegu własny manifest `com.t3code.chrome_bridge_e2e.json` i usuwa go na końcu; prawdziwego manifestu nie zmienia.
 
 ## Jak działa `file_upload`
