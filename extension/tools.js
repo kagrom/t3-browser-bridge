@@ -130,9 +130,31 @@ async function addToSession(session, tab) {
   await saveGroups();
 }
 
+// The session's window, else a normal window of the user (focused first).
+async function targetWindowId(session) {
+  const own = await sessionWindow(session);
+  if (own) return own;
+  const wins = await chrome.windows.getAll({ windowTypes: ["normal"] });
+  return (wins.find((w) => w.focused) || wins.find((w) => w.state !== "minimized") || wins[0])?.id ?? null;
+}
+
 async function createTabInGroup(session, url) {
-  const windowId = await sessionWindow(session);
-  const tab = await chrome.tabs.create({ url: url || "about:blank", active: false, ...(windowId ? { windowId } : {}) });
+  const target = url || "about:blank";
+  const windowId = await targetWindowId(session);
+  let tab = null;
+  if (windowId !== null) {
+    try {
+      tab = await chrome.tabs.create({ url: target, active: false, windowId });
+    } catch (err) {
+      if (!/window/i.test(String(err?.message))) throw err;
+    }
+  }
+  if (!tab) {
+    // The browser runs without a usable window (common on macOS, where closing
+    // the last window keeps the app running): open one in the background.
+    const win = await chrome.windows.create({ url: target, focused: false, type: "normal" });
+    tab = win.tabs[0];
+  }
   await addToSession(session, tab);
   return tab;
 }

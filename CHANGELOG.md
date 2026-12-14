@@ -30,6 +30,7 @@ First public release.
 - `tabs_create_mcp` waited 30 s on pages that loaded instantly, and `navigate` back or forward waited 30 s when there was no history; both now return at once.
 - Parallel tool calls on one tab no longer fail on a double debugger attach, and a malformed message no longer crashes the MCP server.
 - `find` now also searches open shadow DOM, like `read_page`.
+- Opening a tab failed with "No current window" when the browser ran without any window (common on macOS); the extension now opens a window in the background.
 - Only the extension's own pages can answer approval prompts and use the popup commands.
 
 ## [0.3.1] - 2026-12-13
