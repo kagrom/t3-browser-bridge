@@ -9,11 +9,15 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { listSockets, lineReader, BRIDGE_DIR, bridgeDirIsSafe } from "../host/common.mjs";
+import { listSockets, lineReader, logLine, BRIDGE_DIR, bridgeDirIsSafe } from "../host/common.mjs";
 import { TOOLS, SERVER_INSTRUCTIONS } from "./tools.mjs";
 import { prepareArgs } from "./files.mjs";
 
-const SERVER_INFO = { name: "t3-chrome", version: "0.4.0" };
+// The version comes from package.json, so it cannot drift from the extension's.
+const SERVER_INFO = {
+  name: "t3-chrome",
+  version: JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version,
+};
 // One tab group per T3 thread when T3 tells us the thread id (Codex gets
 // T3CODE_THREAD_ID from T3); otherwise one per MCP server process.
 const SESSION = process.env.T3CODE_THREAD_ID
@@ -69,9 +73,13 @@ refreshThreadTitle();
 // moves to another browser on its own: tab ids differ between browsers.
 function readConfig() {
   if (!bridgeDirIsSafe()) return {};
+  const file = path.join(BRIDGE_DIR, "config.json");
+  if (!fs.existsSync(file)) return {};
   try {
-    return JSON.parse(fs.readFileSync(path.join(BRIDGE_DIR, "config.json"), "utf8")) || {};
-  } catch {
+    return JSON.parse(fs.readFileSync(file, "utf8")) || {};
+  } catch (err) {
+    // A typo in config.json must not go unnoticed: the defaults apply instead.
+    logLine(`ignoring ${file}: ${err.message}`);
     return {};
   }
 }
@@ -94,7 +102,19 @@ function browserName(ext) {
 function openSocket(sockPath) {
   return new Promise((resolve, reject) => {
     const sock = net.createConnection(sockPath);
+    const onConnectError = (err) => {
+      // Only a refused connection means a stale socket left by a crashed host;
+      // other errors must not delete a live host's socket.
+      if (err.code === "ECONNREFUSED") {
+        try {
+          fs.unlinkSync(sockPath);
+        } catch {}
+      }
+      reject(err);
+    };
+    sock.once("error", onConnectError);
     sock.once("connect", () => {
+      sock.off("error", onConnectError);
       const c = { sock, pending: new Map(), path: sockPath, name: "Browser" };
       sock.on(
         "data",
@@ -118,13 +138,6 @@ function openSocket(sockPath) {
       sock.on("close", fail);
       sock.on("error", fail);
       resolve(c);
-    });
-    sock.once("error", (err) => {
-      // Stale socket left by a crashed host.
-      try {
-        fs.unlinkSync(sockPath);
-      } catch {}
-      reject(err);
     });
   });
 }
@@ -323,6 +336,7 @@ function send(msg) {
 }
 
 async function handle(msg) {
+  if (!msg || typeof msg !== "object") return;
   const { id, method, params } = msg;
   if (id === undefined) return; // notification
   try {

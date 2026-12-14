@@ -127,6 +127,23 @@ test("MCP tool call is relayed to the extension and back", async () => {
   }
 });
 
+test("MCP server survives malformed messages and reports its version", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "t3cb-"));
+  const { mcp, call } = startMcp({ ...process.env, T3_CHROME_BRIDGE_DIR: path.join(dir, "b"), T3_CHROME_THREAD_TITLE: "0" });
+  try {
+    mcp.stdin.write('null\n5\n"text"\n[null]\n{broken\n');
+    const init = await call("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "t" }, capabilities: {} });
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    assert.deepEqual(init.result.serverInfo, { name: "t3-chrome", version: pkg.version });
+    assert.equal(mcp.exitCode, null, "the server is still running");
+    const unknown = await call("no/such/method", {});
+    assert.equal(unknown.error.code, -32601);
+  } finally {
+    await killAndWait(mcp);
+    removeDir(dir);
+  }
+});
+
 test("MCP server reports a clear error when Chrome is not running", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "t3cb-"));
   const env = { ...process.env, T3_CHROME_BRIDGE_DIR: path.join(dir, "none") };

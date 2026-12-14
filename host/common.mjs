@@ -4,6 +4,7 @@
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 
 export const HOST_NAME = "com.t3code.chrome_bridge";
 export const BRIDGE_DIR =
@@ -59,8 +60,11 @@ export function listSockets() {
 // Splits a byte stream into newline-delimited JSON messages.
 export function lineReader(onMessage) {
   let buf = "";
+  // A multi-byte character (Polish letters, emoji) can be split between two
+  // chunks; the decoder keeps the partial bytes for the next chunk.
+  const decoder = new StringDecoder("utf8");
   return (chunk) => {
-    buf += chunk.toString("utf8");
+    buf += typeof chunk === "string" ? chunk : decoder.write(chunk);
     let idx;
     while ((idx = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, idx).trim();
@@ -75,12 +79,16 @@ export function lineReader(onMessage) {
   };
 }
 
+const MAX_LOG_BYTES = 1024 * 1024;
+
 export function logLine(msg) {
   try {
     ensureBridgeDir();
-    fs.appendFileSync(
-      path.join(BRIDGE_DIR, "bridge.log"),
-      `${new Date().toISOString()} [${process.pid}] ${msg}\n`,
-    );
-  } catch {}
+    const file = path.join(BRIDGE_DIR, "bridge.log");
+    // Keep one previous log; the log never grows past ~2 MB.
+    if ((fs.statSync(file, { throwIfNoEntry: false })?.size || 0) > MAX_LOG_BYTES) fs.renameSync(file, `${file}.1`);
+    fs.appendFileSync(file, `${new Date().toISOString()} [${process.pid}] ${msg}\n`);
+  } catch {
+    // Logging is best effort; it must never break the bridge.
+  }
 }
