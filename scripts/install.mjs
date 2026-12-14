@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Installs the native messaging host for Chrome and pins the extension id.
+// Installs the native messaging host for Chrome and Opera.
 //
-//   node scripts/install.mjs              # host + extension key (no agent config changes)
+//   node scripts/install.mjs              # native host only (no agent config changes)
 //   node scripts/install.mjs --print-mcp  # also print how to register the MCP server
 //   node scripts/install.mjs --uninstall  # remove the native host manifest
 //
@@ -15,7 +15,6 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOST_NAME = "com.t3code.chrome_bridge";
 const EXT_DIR = path.join(ROOT, "extension");
-const KEY_FILE = path.join(ROOT, ".extension-key.pem"); // private, never commit
 const args = new Set(process.argv.slice(2));
 
 const browsers = {
@@ -59,28 +58,22 @@ if (args.has("--uninstall")) {
   process.exit(0);
 }
 
-// 1. Stable extension id: a fixed RSA key in manifest.json ("key").
-let pem;
-if (fs.existsSync(KEY_FILE)) pem = fs.readFileSync(KEY_FILE, "utf8");
-else {
-  const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
-  pem = privateKey.export({ type: "pkcs8", format: "pem" });
-  fs.writeFileSync(KEY_FILE, pem, { mode: 0o600 });
+// 1. Extension id. Chrome derives it from the public key in manifest.json
+// ("key"), so every installation gets the same id and the tracked manifest is
+// never modified. No private key is needed: it would only be used to pack a .crx.
+const manifest = JSON.parse(fs.readFileSync(path.join(EXT_DIR, "manifest.json"), "utf8"));
+if (!manifest.key) {
+  console.error('extension/manifest.json has no "key" field; the extension id cannot be pinned.');
+  process.exit(1);
 }
-const pubDer = crypto.createPublicKey(pem).export({ type: "spki", format: "der" });
 const extensionId = crypto
   .createHash("sha256")
-  .update(pubDer)
+  .update(Buffer.from(manifest.key, "base64"))
   .digest("hex")
   .slice(0, 32)
   .split("")
   .map((c) => String.fromCharCode("a".charCodeAt(0) + parseInt(c, 16)))
   .join("");
-
-const manifestPath = path.join(EXT_DIR, "manifest.json");
-const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-manifest.key = pubDer.toString("base64");
-fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 
 // 2. Launcher with an absolute node path (Chrome starts hosts with a minimal PATH).
 const launcher = path.join(ROOT, "host", "launch-host.sh");
