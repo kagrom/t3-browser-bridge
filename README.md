@@ -1,10 +1,10 @@
 # T3 Browser Bridge
 
-**Let the AI agents in T3 Code use your real browser: your tabs, your sign-ins, your cookies. Locally, for free, and only on sites you approve.**
+**Let any AI model you use in T3 Code work in your real browser: your tabs, your sign-ins, your cookies. Claude, GPT, Gemini or any model behind OpenCode. Locally, for free, and only on sites you approve.**
 
 [Polski](README.pl.md) · [Quick install](#quick-install-with-an-ai-agent) · [Security](SECURITY.md) · [License: MIT](LICENSE) · [Top up my token tank $](#support-the-project)
 
-T3 Browser Bridge is a browser extension for Chrome and Opera plus a small local MCP server. Together they let Claude, Codex, OpenCode or Gemini in T3 Code work in the browser you already use, instead of a clean browser where you are signed in nowhere. It works much like "Claude in Chrome", but with any agent, without an Anthropic account and without the cloud: everything stays on your computer.
+T3 Browser Bridge is a browser extension for Chrome and Opera plus a small local MCP server. Together they let every agent and model you configure in T3 Code (Claude in Claude Code, GPT in Codex, Gemini in Antigravity and any model you run through OpenCode) work in the browser you already use, instead of a clean browser where you are signed in nowhere. It works much like "Claude in Chrome", but with any model, without an Anthropic account and without the cloud: everything stays on your computer.
 
 ## What it does
 
@@ -17,16 +17,17 @@ T3 Browser Bridge is a browser extension for Chrome and Opera plus a small local
 
 ## Why use it
 
+- **Any model you configure in T3, not only Claude.** This is the main difference from "Claude in Chrome", which works only with Claude. The bridge is a regular MCP server, so Claude, GPT, Gemini and any model you run through OpenCode get exactly the same browser tools. Pick the model that suits the task, or the one you already pay for, and the browser comes along.
 - **No more copy and paste.** The agent sees what you see, so you stop pasting page content, error messages and screenshots into the chat.
 - **Faster debugging.** The agent reproduces a bug in your real, signed-in environment and reads the console and network traffic itself.
-- **Any agent, not only Claude.** It is a regular MCP server, so every agent in T3 that supports MCP can use it. The preview built into T3 runs a separate browser without your sessions, and "Claude in Chrome" works only with Claude.
+- **Your sessions, not a sandbox.** The preview built into T3 runs a separate browser without your sign-ins; the bridge works in the browser you actually use.
 - **Private by design.** No account, no cloud, no telemetry. The extension is not allowed to connect to the network (`connect-src 'none'`), and everything travels over a local socket on your computer.
 - **You stay in control.** You approve each new site, the agent sees only the tabs in its own group, passwords and card numbers are masked by default, and one click or Alt+Shift+S stops all agents.
 - **Free and open source.** MIT license and no npm dependencies, so you can read every line of code that runs.
 
 > ☕ **Enjoying it?** The bridge is free and will stay free. If it saves you time, [buy me a coffee and top up my token tank](https://github.com/sponsors/kagrom). It keeps both me and the agents running.
 
-> **Unofficial project.** T3 Browser Bridge is an independent, community-made tool. It is not affiliated with, endorsed by or sponsored by the makers of T3 Code, Anthropic, Google or Opera. All product names and trademarks belong to their respective owners.
+> **Unofficial project.** T3 Browser Bridge is an independent, community-made tool. It is not affiliated with, endorsed by or sponsored by the makers of T3 Code, Anthropic, OpenAI, Google or Opera. All product names and trademarks belong to their respective owners.
 
 ## Quick install with an AI agent
 
