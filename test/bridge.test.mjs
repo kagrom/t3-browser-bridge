@@ -12,6 +12,17 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Cleanup: wait until the child processes are gone before removing their
+// directory, otherwise a host still writing its socket or log makes rmSync
+// fail with ENOTEMPTY.
+const exited = (p) => (p.exitCode !== null || p.signalCode !== null ? Promise.resolve() : new Promise((r) => p.once("exit", r)));
+async function killAndWait(...procs) {
+  const live = procs.filter(Boolean);
+  for (const p of live) p.kill();
+  await Promise.all(live.map(exited));
+}
+const removeDir = (dir) => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+
 function startHost(env) {
   const host = spawn(process.execPath, [path.join(ROOT, "host/native-host.mjs")], { env, stdio: ["pipe", "pipe", "inherit"] });
   const received = [];
@@ -111,9 +122,8 @@ test("MCP tool call is relayed to the extension and back", async () => {
     await sleep(200);
     assert.equal(fs.existsSync(sock), false);
   } finally {
-    host.kill();
-    mcp.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await killAndWait(host, mcp);
+    removeDir(dir);
   }
 });
 
@@ -126,8 +136,8 @@ test("MCP server reports a clear error when Chrome is not running", async () => 
     assert.equal(res.result.isError, true);
     assert.match(res.result.content[0].text, /not connected/);
   } finally {
-    mcp.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await killAndWait(mcp);
+    removeDir(dir);
   }
 });
 
@@ -143,8 +153,8 @@ test("MCP server refuses a bridge directory with open permissions", async () => 
     assert.equal(res.result.isError, true);
     assert.match(res.result.content[0].text, /not connected/);
   } finally {
-    mcp.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await killAndWait(mcp);
+    removeDir(dir);
   }
 });
 
@@ -173,6 +183,7 @@ function fakeBrowser(env, name, browser) {
   b.stop = () => {
     clearInterval(b.timer);
     b.host.kill();
+    return exited(b.host);
   };
   return b;
 }
@@ -223,10 +234,9 @@ test("several browsers: default Chrome, list, switch, no silent fallback", async
     await call("tools/call", { name: "switch_browser", arguments: { browser: "chrome" } });
     assert.equal(textOf(await call("tools/call", { name: "read_page", arguments: { tabId: 1 } })), "Chrome answered read_page");
   } finally {
-    chrome.stop();
-    opera.stop();
-    mcp.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await Promise.all([chrome.stop(), opera.stop()]);
+    await killAndWait(mcp);
+    removeDir(dir);
   }
 });
 
@@ -240,9 +250,9 @@ test("several browsers: the only connected browser is used, whatever it is", asy
     const ctx = await call("tools/call", { name: "tabs_context_mcp", arguments: {} });
     assert.match(ctx.result.content[0].text, /^Browser: Opera\nOpera answered/);
   } finally {
-    opera.stop();
-    mcp.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await opera.stop();
+    await killAndWait(mcp);
+    removeDir(dir);
   }
 });
 
@@ -263,10 +273,8 @@ test("several browsers: an extension reload (new host) keeps the session in the 
     const r = await call("tools/call", { name: "find", arguments: { tabId: 1, query: "x" } });
     assert.equal(r.result.content[0].text, "Opera answered find");
   } finally {
-    chrome.stop();
-    opera.stop();
-    opera2?.stop();
-    mcp.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await Promise.all([chrome.stop(), opera.stop(), opera2?.stop()]);
+    await killAndWait(mcp);
+    removeDir(dir);
   }
 });
