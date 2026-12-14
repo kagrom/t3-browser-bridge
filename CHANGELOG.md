@@ -14,6 +14,7 @@ First public release.
 - Tests for the installer, site rules, key chords and the repository itself; GitHub Actions runs `npm test` on Linux and macOS with Node 20 and 22.
 
 ### Changed
+- The repository is now `t3-browser-bridge` (formerly `t3-chrome-bridge`), matching the product name; GitHub redirects the old address. The MCP server name, native host name and `~/.t3-chrome-bridge` directory are unchanged.
 - The installer derives the extension ID from the public key in `extension/manifest.json`. It no longer creates a private key or rewrites the tracked manifest, so every installation gets the same ID and `git pull` does not conflict. Existing installations keep their ID.
 - `javascript_tool` no longer runs on empty tabs (`about:blank`, new tab page) outside full access, so it cannot get around the approval of the next site.
 - With full access on, tabs on blocked sites are no longer listed by `tabs_context_mcp` or closed by `tabs_close_mcp`, and no script (not even the page indicator) is injected into a blocked page.
@@ -58,4 +59,4 @@ First public release.
 ### Added
 - First version: Chrome extension, native messaging host and MCP server that let agents in T3 Code control the user's real Chrome.
 
-[0.4.0]: https://github.com/kagrom/t3-chrome-bridge/releases/tag/v0.4.0
+[0.4.0]: https://github.com/kagrom/t3-browser-bridge/releases/tag/v0.4.0

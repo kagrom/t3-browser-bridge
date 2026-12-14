@@ -4,7 +4,7 @@ Thanks for helping! Bug reports, ideas and pull requests are welcome. This is a 
 
 ## Reporting a bug
 
-Open an [issue](https://github.com/kagrom/t3-chrome-bridge/issues/new/choose) and include the extension version (popup header), your browser and its version, your OS, the agent you use in T3 Code, and the steps to reproduce. Security problems go through [SECURITY.md](SECURITY.md), not public issues.
+Open an [issue](https://github.com/kagrom/t3-browser-bridge/issues/new/choose) and include the extension version (popup header), your browser and its version, your OS, the agent you use in T3 Code, and the steps to reproduce. Security problems go through [SECURITY.md](SECURITY.md), not public issues.
 
 ## Development setup
 

@@ -34,12 +34,12 @@ T3 Browser Bridge is a browser extension for Chrome and Opera plus a small local
 The easiest way to install is to let your coding agent do it. Copy this prompt into Claude Code, Codex, OpenCode or any other agent that can run shell commands. The agent does the terminal part and then tells you the few clicks you have to make in the browser. Prefer to do it yourself? Follow the [manual installation](#manual-installation-macos-linux) below.
 
 ```text
-Install T3 Browser Bridge on this computer (macOS or Linux), so that the AI agents I use in T3 Code can control my Chrome or Opera. Repository: https://github.com/kagrom/t3-chrome-bridge
+Install T3 Browser Bridge on this computer (macOS or Linux), so that the AI agents I use in T3 Code can control my Chrome or Opera. Repository: https://github.com/kagrom/t3-browser-bridge
 
 Work step by step and tell me what you change:
 
 1. Check that Node.js 20 or later is installed (node -v). If it is missing or older, stop and tell me how to install it.
-2. If the repository is not cloned yet, clone it into ~/t3-chrome-bridge and work there. It has no npm dependencies, so do not run npm install.
+2. If the repository is not cloned yet, clone it into ~/t3-browser-bridge and work there. It has no npm dependencies, so do not run npm install.
 3. Run: node scripts/install.mjs --print-mcp
    It registers the native messaging host for every Chromium-based browser it finds and does not change any tracked file. Keep the paths it prints.
 4. Ask me which agents I use in T3 Code (Claude Code, Codex, OpenCode, Gemini in Antigravity). For each of them, register the MCP server named t3-chrome exactly as the "Manual installation" section of README.md describes, with the absolute paths from step 3. Back up every configuration file before you edit it and keep its existing entries.
@@ -55,8 +55,8 @@ Requirements: Node.js 20 or later, Chrome 116 or later or Opera (tested with ver
 
 1. **Get the repository.**
    ```sh
-   git clone https://github.com/kagrom/t3-chrome-bridge.git
-   cd t3-chrome-bridge
+   git clone https://github.com/kagrom/t3-browser-bridge.git
+   cd t3-browser-bridge
    ```
 2. **Install the host.**
    ```sh
@@ -78,20 +78,20 @@ Requirements: Node.js 20 or later, Chrome 116 or later or Opera (tested with ver
      ```toml
      [mcp_servers.t3-chrome]
      command = "/path/to/node"
-     args = ["/path/to/t3-chrome-bridge/mcp/server.mjs"]
+     args = ["/path/to/t3-browser-bridge/mcp/server.mjs"]
      tool_timeout_sec = 180
      ```
    - **OpenCode**, in `~/.config/opencode/opencode.json`, in the `"mcp"` section:
      ```json
      "t3-chrome": {
        "type": "local",
-       "command": ["/path/to/node", "/path/to/t3-chrome-bridge/mcp/server.mjs"],
+       "command": ["/path/to/node", "/path/to/t3-browser-bridge/mcp/server.mjs"],
        "enabled": true
      }
      ```
    - **Gemini (Antigravity in T3):** T3 runs Antigravity with its own profile, not with `~/.gemini`. The entry goes into `~/.t3/userdata/providers/antigravity/<id>/config/mcp_config.json`:
      ```json
-     { "mcpServers": { "t3-chrome": { "command": "/path/to/node", "args": ["/path/to/t3-chrome-bridge/mcp/server.mjs"] } } }
+     { "mcpServers": { "t3-chrome": { "command": "/path/to/node", "args": ["/path/to/t3-browser-bridge/mcp/server.mjs"] } } }
      ```
      When this file contains an MCP server, T3 does not use Antigravity to generate helper texts. Conversations with Gemini work normally.
 5. **Check that it works.** Start a **new** thread in T3 (existing threads do not load a new MCP server). Ask the agent: "Check `browser_status`, then open example.com and tell me the page title". Chrome asks you to approve the site. After approval the agent works in a new tab group.
@@ -226,9 +226,9 @@ Support is voluntary and does not come with a support agreement: I fix bugs and 
 
 ## Former name
 
-T3 Browser Bridge used to be called T3 Chrome Bridge. Technical identifiers are unchanged, so existing installations keep working: MCP server `t3-chrome`, native host `com.t3code.chrome_bridge`, directory `~/.t3-chrome-bridge` and repository `t3-chrome-bridge`.
+T3 Browser Bridge used to be called T3 Chrome Bridge, and the repository was `t3-chrome-bridge` (GitHub redirects the old address). Technical identifiers are unchanged, so existing installations keep working: MCP server `t3-chrome`, native host `com.t3code.chrome_bridge` and directory `~/.t3-chrome-bridge`.
 
-Other ways to help: star the repository, report bugs in [Issues](https://github.com/kagrom/t3-chrome-bridge/issues) and share the project with people who use T3 Code.
+Other ways to help: star the repository, report bugs in [Issues](https://github.com/kagrom/t3-browser-bridge/issues) and share the project with people who use T3 Code.
 
 ## License
 

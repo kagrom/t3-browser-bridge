@@ -8,7 +8,7 @@ Only the latest version on the `main` branch receives fixes.
 
 ## Reporting a vulnerability
 
-Please **do not open a public issue** for a vulnerability. Report it privately through GitHub: on the repository page open **Security → Report a vulnerability** ([direct link](https://github.com/kagrom/t3-chrome-bridge/security/advisories/new)).
+Please **do not open a public issue** for a vulnerability. Report it privately through GitHub: on the repository page open **Security → Report a vulnerability** ([direct link](https://github.com/kagrom/t3-browser-bridge/security/advisories/new)).
 
 Include, if you can:
 
