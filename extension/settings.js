@@ -68,10 +68,15 @@ export function isBlocked(url) {
     return false;
   }
   const target = `${u.hostname}${u.pathname}`;
-  return settings.blockedPatterns.some((p) => {
-    if (!p.trim()) return false;
-    const re = wildcardToRegExp(p);
+  const matches = (pattern) => {
+    const re = wildcardToRegExp(pattern);
     return re.test(u.hostname) || re.test(target);
+  };
+  return settings.blockedPatterns.some((p) => {
+    const pattern = p.trim();
+    if (!pattern) return false;
+    // "*.bank.com" also covers bank.com itself, as people expect.
+    return matches(pattern) || (pattern.startsWith("*.") && matches(pattern.slice(2)));
   });
 }
 
