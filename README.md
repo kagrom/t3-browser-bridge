@@ -1,18 +1,32 @@
 # T3 Browser Bridge
 
-[Polski](README.pl.md) · [Support the project](#support-the-project) · [Security](SECURITY.md) · [License: MIT](LICENSE)
+**Let the AI agents in T3 Code use your real browser: your tabs, your sign-ins, your cookies. Locally, for free, and only on sites you approve.**
+
+[Polski](README.pl.md) · [Quick install](#quick-install-with-an-ai-agent) · [Security](SECURITY.md) · [License: MIT](LICENSE) · [Top up my token tank $](#support-the-project)
+
+T3 Browser Bridge is a browser extension for Chrome and Opera plus a small local MCP server. Together they let Claude, Codex, OpenCode or Gemini in T3 Code work in the browser you already use, instead of a clean browser where you are signed in nowhere. It works much like "Claude in Chrome", but with any agent, without an Anthropic account and without the cloud: everything stays on your computer.
+
+## What it does
+
+- **Reads pages, including ones behind a sign-in:** Jira, Confluence, admin panels, internal tools. The agent gets the page structure and text, not just a screenshot.
+- **Acts in the page:** clicks, types, fills in forms, scrolls, navigates and takes screenshots.
+- **Uploads local files** to web pages, for example a video in TikTok Studio, without the system file dialog.
+- **Helps you debug:** reads the tab's console messages and network requests.
+- **Works with tabs you already have open:** share a tab and the agent continues right where you are.
+- **Runs several agents at once,** each in its own tab group, in Chrome, Opera, or both.
+
+## Why use it
+
+- **No more copy and paste.** The agent sees what you see, so you stop pasting page content, error messages and screenshots into the chat.
+- **Faster debugging.** The agent reproduces a bug in your real, signed-in environment and reads the console and network traffic itself.
+- **Any agent, not only Claude.** It is a regular MCP server, so every agent in T3 that supports MCP can use it. The preview built into T3 runs a separate browser without your sessions, and "Claude in Chrome" works only with Claude.
+- **Private by design.** No account, no cloud, no telemetry. The extension is not allowed to connect to the network (`connect-src 'none'`), and everything travels over a local socket on your computer.
+- **You stay in control.** You approve each new site, the agent sees only the tabs in its own group, passwords and card numbers are masked by default, and one click or Alt+Shift+S stops all agents.
+- **Free and open source.** MIT license and no npm dependencies, so you can read every line of code that runs.
+
+> ☕ **Enjoying it?** The bridge is free and will stay free. If it saves you time, [buy me a coffee and top up my token tank](https://github.com/sponsors/kagrom). It keeps both me and the agents running.
 
 > **Unofficial project.** T3 Browser Bridge is an independent, community-made tool. It is not affiliated with, endorsed by or sponsored by the makers of T3 Code, Anthropic, Google or Opera. All product names and trademarks belong to their respective owners.
-
-Formerly T3 Chrome Bridge. Technical identifiers are unchanged, so existing installations keep working: MCP server `t3-chrome`, native host `com.t3code.chrome_bridge`, directory `~/.t3-chrome-bridge` and repository `t3-chrome-bridge`.
-
-A browser extension and a local MCP server that let agents in T3 Code (Claude, Codex, OpenCode, Gemini in Antigravity) control **the user's real Chrome or Opera**, with their sign-ins and cookies. It works much like "Claude in Chrome", but without an Anthropic account and without the cloud: everything stays on your computer.
-
-## Why
-
-- **The agent works in your sessions.** It reads pages that require sign-in (Jira, Confluence, admin panels), fills in forms, uploads files and checks the console and network traffic while debugging.
-- **Works with every agent in T3.** The preview built into T3 (`preview_*`) uses a separate browser without your sessions, and the original "Claude in Chrome" supports only Claude. This bridge is a regular MCP server, so any agent that supports MCP can use it.
-- **You stay in control.** You approve each new site in the browser, the agent sees only the tabs in its own group, and the "Stop" button halts all agents.
 
 ## Quick install with an AI agent
 
@@ -26,7 +40,7 @@ Work step by step and tell me what you change:
 1. Check that Node.js 20 or later is installed (node -v). If it is missing or older, stop and tell me how to install it.
 2. If the repository is not cloned yet, clone it into ~/t3-chrome-bridge and work there. It has no npm dependencies, so do not run npm install.
 3. Run: node scripts/install.mjs --print-mcp
-   It creates a local key file, updates the "key" field in extension/manifest.json (this change is expected; never commit .extension-key.pem) and registers the native messaging host for every Chromium browser it finds. Keep the paths it prints.
+   It registers the native messaging host for every Chromium-based browser it finds and does not change any tracked file. Keep the paths it prints.
 4. Ask me which agents I use in T3 Code (Claude Code, Codex, OpenCode, Gemini in Antigravity). For each of them, register the MCP server named t3-chrome exactly as the "Manual installation" section of README.md describes, with the absolute paths from step 3. Back up every configuration file before you edit it and keep its existing entries.
 5. You cannot do the browser part yourself, so give me these steps: open chrome://extensions (or opera://extensions), turn on Developer mode, click "Load unpacked", select the extension folder (print its full path) and pin the extension icon to the toolbar. The dot in the extension popup should be green.
 6. Finally, tell me to start a NEW thread in T3 Code and ask the agent: "Check browser_status, then open example.com and tell me the page title".
@@ -48,7 +62,7 @@ Requirements: Node.js 20 or later, Chrome 116 or later or Opera (tested with ver
    node scripts/install.mjs --print-mcp
    ```
    The script:
-   - creates the key `.extension-key.pem`, which gives the extension a stable ID (do not commit it);
+   - reads the extension ID from the public key in `extension/manifest.json`, so the ID is the same for everyone and no file in the repository changes;
    - creates `host/launch-host.sh` with the absolute path to `node`;
    - writes the host manifest `com.t3code.chrome_bridge.json` to the `NativeMessagingHosts` directory of every browser it finds. Opera reads this manifest only from Chrome's directory (`~/Library/Application Support/Google/Chrome/NativeMessagingHosts`), so when Opera is installed the script writes it there even if Chrome is not installed;
    - prints ready-made MCP entries with your paths, needed in step 4.
@@ -190,7 +204,15 @@ Without a `ref`, the file chooser opened by the agent's last click is used (`com
 
 ## Support the project
 
-T3 Browser Bridge is free and open source. If it saves you time and you would like to say thanks, you can buy me a coffee through [GitHub Sponsors](https://github.com/sponsors/kagrom). Support is entirely voluntary and does not come with a support agreement: I fix bugs and answer issues in my spare time.
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-top%20up%20my%20token%20tank-db61a2?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/kagrom)
+
+T3 Browser Bridge is free and open source, and it will stay that way. Building it takes a lot of coffee for me and a lot of tokens for the agents. **If the bridge saves you time, please [buy me a coffee or top up my token tank](https://github.com/sponsors/kagrom).** Even a single coffee makes my day and keeps new features coming.
+
+Support is voluntary and does not come with a support agreement: I fix bugs and answer issues in my spare time.
+
+## Former name
+
+T3 Browser Bridge used to be called T3 Chrome Bridge. Technical identifiers are unchanged, so existing installations keep working: MCP server `t3-chrome`, native host `com.t3code.chrome_bridge`, directory `~/.t3-chrome-bridge` and repository `t3-chrome-bridge`.
 
 Other ways to help: star the repository, report bugs in [Issues](https://github.com/kagrom/t3-chrome-bridge/issues) and share the project with people who use T3 Code.
 

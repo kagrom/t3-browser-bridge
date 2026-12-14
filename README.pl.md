@@ -1,18 +1,32 @@
 # T3 Browser Bridge
 
-[English](README.md) · [Wesprzyj projekt](#wesprzyj-projekt) · [Bezpieczeństwo](SECURITY.md) · [Licencja: MIT](LICENSE)
+**Pozwól agentom AI w T3 Code korzystać z Twojej prawdziwej przeglądarki: Twoich kart, zalogowań i ciasteczek. Lokalnie, za darmo i tylko na witrynach, które zatwierdzisz.**
+
+[English](README.md) · [Szybka instalacja](#szybka-instalacja-z-agentem-ai) · [Bezpieczeństwo](SECURITY.md) · [Licencja: MIT](LICENSE) · [Dolej tokenów do baku $](#wesprzyj-projekt)
+
+T3 Browser Bridge to rozszerzenie do Chrome i Opery oraz mały lokalny serwer MCP. Dzięki nim Claude, Codex, OpenCode czy Gemini w T3 Code pracują w przeglądarce, której już używasz, a nie w czystej przeglądarce, w której nigdzie nie jesteś zalogowany. Działa podobnie do „Claude in Chrome”, ale z każdym agentem, bez konta Anthropic i bez chmury: wszystko zostaje na Twoim komputerze.
+
+## Co robi
+
+- **Czyta strony, także te za logowaniem:** Jira, Confluence, panele administracyjne, narzędzia wewnętrzne. Agent dostaje strukturę i tekst strony, a nie tylko zrzut ekranu.
+- **Działa na stronie:** klika, pisze, wypełnia formularze, przewija, przechodzi między stronami i robi zrzuty ekranu.
+- **Wgrywa pliki z dysku** na strony, np. wideo w TikTok Studio, bez systemowego okna wyboru pliku.
+- **Pomaga debugować:** czyta konsolę i ruch sieciowy karty.
+- **Pracuje na kartach, które już masz otwarte:** udostępnij kartę, a agent zacznie tam, gdzie jesteś.
+- **Obsługuje kilku agentów naraz,** każdego we własnej grupie kart, w Chrome, w Operze albo w obu.
+
+## Dlaczego warto
+
+- **Koniec z kopiowaniem.** Agent widzi to co Ty, więc nie wklejasz mu treści stron, komunikatów błędów ani zrzutów ekranu.
+- **Szybsze debugowanie.** Agent odtwarza błąd w Twoim prawdziwym, zalogowanym środowisku i sam czyta konsolę i ruch sieciowy.
+- **Każdy agent, nie tylko Claude.** To zwykły serwer MCP, więc korzysta z niego każdy agent w T3, który obsługuje MCP. Podgląd wbudowany w T3 używa osobnej przeglądarki bez Twoich sesji, a „Claude in Chrome” działa tylko z Claude.
+- **Prywatność w założeniach.** Bez konta, bez chmury, bez telemetrii. Rozszerzenie nie ma prawa łączyć się z siecią (`connect-src 'none'`), a wszystko idzie przez lokalne gniazdo na Twoim komputerze.
+- **Kontrolę masz Ty.** Każdą nową witrynę zatwierdzasz sam, agent widzi tylko karty ze swojej grupy, hasła i numery kart są domyślnie maskowane, a jedno kliknięcie albo Alt+Shift+S zatrzymuje wszystkich agentów.
+- **Darmowy i z otwartym kodem.** Licencja MIT i zero zależności npm, więc możesz przeczytać każdą linijkę kodu, który działa na Twoim komputerze.
+
+> ☕ **Przydaje się?** Most jest darmowy i taki zostanie. Jeśli oszczędza Ci czas, [postaw mi kawę i dolej tokenów do baku](https://github.com/sponsors/kagrom). Dzięki temu i ja, i agenci mamy siłę do pracy.
 
 > **Projekt nieoficjalny.** T3 Browser Bridge to niezależne narzędzie społecznościowe. Nie jest powiązane z twórcami T3 Code, Anthropic, Google ani Opera, nie jest przez nich zatwierdzone ani sponsorowane. Nazwy produktów i znaki towarowe należą do ich właścicieli.
-
-Dawna nazwa: T3 Chrome Bridge. Identyfikatory techniczne zostały bez zmian, więc istniejące instalacje działają dalej: serwer MCP `t3-chrome`, host natywny `com.t3code.chrome_bridge`, katalog `~/.t3-chrome-bridge` i repozytorium `t3-chrome-bridge`.
-
-Rozszerzenie przeglądarki i lokalny serwer MCP, dzięki którym agenci w T3 Code (Claude, Codex, OpenCode, Gemini w Antigravity) sterują **prawdziwym Chrome albo Operą użytkownika**, z jego zalogowaniami i ciasteczkami. Działa analogicznie do „Claude in Chrome”, ale bez konta Anthropic i bez chmury: wszystko zostaje na Twoim komputerze.
-
-## Po co
-
-- **Agent pracuje na Twoich sesjach.** Czyta strony wymagające logowania (Jira, Confluence, panele administracyjne), wypełnia formularze, wgrywa pliki, sprawdza konsolę i ruch sieciowy przy debugowaniu.
-- **Działa z każdym agentem w T3.** Podgląd wbudowany w T3 (`preview_*`) używa osobnej przeglądarki bez Twoich sesji, a oryginalny „Claude in Chrome” obsługuje tylko Claude. Ten most to zwykły serwer MCP, więc korzysta z niego każdy agent, który obsługuje MCP.
-- **Kontrolę masz Ty.** Każdą nową witrynę zatwierdzasz w przeglądarce, agent widzi tylko karty ze swojej grupy, a przycisk „Zatrzymaj” przerywa pracę wszystkich agentów.
 
 ## Szybka instalacja z agentem AI
 
@@ -26,7 +40,7 @@ Pracuj krok po kroku i mów mi, co zmieniasz:
 1. Sprawdź, czy jest Node.js w wersji 20 lub nowszej (node -v). Jeśli go nie ma albo jest starszy, przerwij i powiedz mi, jak go zainstalować.
 2. Jeśli repozytorium nie jest jeszcze pobrane, sklonuj je do ~/t3-chrome-bridge i pracuj w tym katalogu. Projekt nie ma zależności npm, więc nie uruchamiaj npm install.
 3. Uruchom: node scripts/install.mjs --print-mcp
-   Skrypt tworzy lokalny plik klucza, zmienia pole "key" w extension/manifest.json (ta zmiana jest oczekiwana; nigdy nie commituj .extension-key.pem) i rejestruje host Native Messaging w każdej znalezionej przeglądarce opartej na Chromium. Zapamiętaj wypisane ścieżki.
+   Skrypt rejestruje host Native Messaging w każdej znalezionej przeglądarce opartej na Chromium i nie zmienia żadnego pliku śledzonego przez git. Zapamiętaj wypisane ścieżki.
 4. Zapytaj mnie, których agentów używam w T3 Code (Claude Code, Codex, OpenCode, Gemini w Antigravity). Dla każdego z nich zarejestruj serwer MCP o nazwie t3-chrome dokładnie tak, jak opisuje sekcja „Instalacja ręczna krok po kroku” w README.pl.md, ze ścieżkami bezwzględnymi z kroku 3. Przed edycją zrób kopię każdego pliku konfiguracyjnego i zachowaj jego dotychczasowe wpisy.
 5. Części w przeglądarce nie zrobisz sam, więc podaj mi kroki: otwórz chrome://extensions (albo opera://extensions), włącz „Tryb dewelopera”, kliknij „Załaduj rozpakowane”, wskaż katalog extension (wypisz jego pełną ścieżkę) i przypnij ikonę rozszerzenia do paska. Kropka w okienku rozszerzenia powinna być zielona.
 6. Na koniec powiedz mi, żebym zaczął NOWY wątek w T3 Code i poprosił agenta: „Sprawdź browser_status, a potem otwórz example.com i podaj tytuł strony”.
@@ -48,7 +62,7 @@ Wymagania: Node.js 20 lub nowszy, Chrome 116 lub nowszy albo Opera (sprawdzona w
    node scripts/install.mjs --print-mcp
    ```
    Skrypt:
-   - tworzy klucz `.extension-key.pem`, który daje rozszerzeniu stały identyfikator (nie commituj go);
+   - odczytuje identyfikator rozszerzenia z klucza publicznego w `extension/manifest.json`, więc identyfikator jest u wszystkich taki sam i żaden plik w repozytorium się nie zmienia;
    - tworzy `host/launch-host.sh` z bezwzględną ścieżką do `node`;
    - zapisuje manifest hosta `com.t3code.chrome_bridge.json` w katalogu `NativeMessagingHosts` każdej znalezionej przeglądarki. Opera czyta ten manifest wyłącznie z katalogu Chrome (`~/Library/Application Support/Google/Chrome/NativeMessagingHosts`), więc przy zainstalowanej Operze skrypt zapisuje go tam także wtedy, gdy Chrome nie ma;
    - wypisuje gotowe wpisy MCP z Twoimi ścieżkami, potrzebne w kroku 4.
@@ -190,7 +204,15 @@ Bez `ref` używane jest okno wyboru otwarte ostatnim kliknięciem agenta (`compu
 
 ## Wesprzyj projekt
 
-T3 Browser Bridge jest darmowy i ma otwarty kod. Jeśli oszczędza Ci czas i chcesz podziękować, możesz postawić mi kawę przez [GitHub Sponsors](https://github.com/sponsors/kagrom). Wsparcie jest całkowicie dobrowolne i nie oznacza umowy o pomoc techniczną: błędy poprawiam i odpowiadam na zgłoszenia w wolnym czasie.
+[![Wesprzyj na GitHubie](https://img.shields.io/badge/Sponsor-dolej%20token%C3%B3w%20do%20baku-db61a2?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/kagrom)
+
+T3 Browser Bridge jest darmowy, ma otwarty kod i tak zostanie. Jego rozwój to dużo kawy dla mnie i dużo tokenów dla agentów. **Jeśli most oszczędza Ci czas, [postaw mi kawę albo dolej tokenów do baku](https://github.com/sponsors/kagrom).** Nawet jedna kawa bardzo cieszy i daje energię na kolejne funkcje.
+
+Wsparcie jest dobrowolne i nie oznacza umowy o pomoc techniczną: błędy poprawiam i odpowiadam na zgłoszenia w wolnym czasie.
+
+## Dawna nazwa
+
+T3 Browser Bridge nazywał się wcześniej T3 Chrome Bridge. Identyfikatory techniczne zostały bez zmian, więc istniejące instalacje działają dalej: serwer MCP `t3-chrome`, host natywny `com.t3code.chrome_bridge`, katalog `~/.t3-chrome-bridge` i repozytorium `t3-chrome-bridge`.
 
 Możesz też pomóc inaczej: dać gwiazdkę repozytorium, zgłaszać błędy w [Issues](https://github.com/kagrom/t3-chrome-bridge/issues) i polecić projekt osobom, które używają T3 Code.
 
