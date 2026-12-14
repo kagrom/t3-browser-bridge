@@ -14,7 +14,27 @@ Rozszerzenie przeglądarki i lokalny serwer MCP, dzięki którym agenci w T3 Cod
 - **Działa z każdym agentem w T3.** Podgląd wbudowany w T3 (`preview_*`) używa osobnej przeglądarki bez Twoich sesji, a oryginalny „Claude in Chrome” obsługuje tylko Claude. Ten most to zwykły serwer MCP, więc korzysta z niego każdy agent, który obsługuje MCP.
 - **Kontrolę masz Ty.** Każdą nową witrynę zatwierdzasz w przeglądarce, agent widzi tylko karty ze swojej grupy, a przycisk „Zatrzymaj” przerywa pracę wszystkich agentów.
 
-## Instalacja krok po kroku (macOS, Linux)
+## Szybka instalacja z agentem AI
+
+Najprościej zainstalować most rękami własnego agenta. Skopiuj ten prompt do Claude Code, Codex, OpenCode albo innego agenta, który potrafi uruchamiać polecenia w terminalu. Agent zrobi część w terminalu, a potem powie Ci, co kliknąć w przeglądarce. Wolisz zrobić to sam? Skorzystaj z [instalacji ręcznej](#instalacja-ręczna-krok-po-kroku-macos-linux) poniżej.
+
+```text
+Zainstaluj T3 Browser Bridge na tym komputerze (macOS albo Linux), żeby agenci AI, których używam w T3 Code, mogli sterować moim Chrome albo Operą. Repozytorium: https://github.com/kagrom/t3-chrome-bridge
+
+Pracuj krok po kroku i mów mi, co zmieniasz:
+
+1. Sprawdź, czy jest Node.js w wersji 20 lub nowszej (node -v). Jeśli go nie ma albo jest starszy, przerwij i powiedz mi, jak go zainstalować.
+2. Jeśli repozytorium nie jest jeszcze pobrane, sklonuj je do ~/t3-chrome-bridge i pracuj w tym katalogu. Projekt nie ma zależności npm, więc nie uruchamiaj npm install.
+3. Uruchom: node scripts/install.mjs --print-mcp
+   Skrypt tworzy lokalny plik klucza, zmienia pole "key" w extension/manifest.json (ta zmiana jest oczekiwana; nigdy nie commituj .extension-key.pem) i rejestruje host Native Messaging w każdej znalezionej przeglądarce opartej na Chromium. Zapamiętaj wypisane ścieżki.
+4. Zapytaj mnie, których agentów używam w T3 Code (Claude Code, Codex, OpenCode, Gemini w Antigravity). Dla każdego z nich zarejestruj serwer MCP o nazwie t3-chrome dokładnie tak, jak opisuje sekcja „Instalacja ręczna krok po kroku” w README.pl.md, ze ścieżkami bezwzględnymi z kroku 3. Przed edycją zrób kopię każdego pliku konfiguracyjnego i zachowaj jego dotychczasowe wpisy.
+5. Części w przeglądarce nie zrobisz sam, więc podaj mi kroki: otwórz chrome://extensions (albo opera://extensions), włącz „Tryb dewelopera”, kliknij „Załaduj rozpakowane”, wskaż katalog extension (wypisz jego pełną ścieżkę) i przypnij ikonę rozszerzenia do paska. Kropka w okienku rozszerzenia powinna być zielona.
+6. Na koniec powiedz mi, żebym zaczął NOWY wątek w T3 Code i poprosił agenta: „Sprawdź browser_status, a potem otwórz example.com i podaj tytuł strony”.
+
+Nie używaj sudo i nie zmieniaj niczego poza repozytorium i plikami konfiguracyjnymi agentów.
+```
+
+## Instalacja ręczna krok po kroku (macOS, Linux)
 
 Wymagania: Node.js 20 lub nowszy, Chrome 116 lub nowszy albo Opera (sprawdzona wersja 142; działa też Chromium, Brave i Edge), T3 Code. Projekt nie ma zależności npm, więc `npm install` nie jest potrzebne.
 

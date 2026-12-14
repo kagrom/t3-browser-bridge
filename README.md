@@ -14,7 +14,27 @@ A browser extension and a local MCP server that let agents in T3 Code (Claude, C
 - **Works with every agent in T3.** The preview built into T3 (`preview_*`) uses a separate browser without your sessions, and the original "Claude in Chrome" supports only Claude. This bridge is a regular MCP server, so any agent that supports MCP can use it.
 - **You stay in control.** You approve each new site in the browser, the agent sees only the tabs in its own group, and the "Stop" button halts all agents.
 
-## Step-by-step installation (macOS, Linux)
+## Quick install with an AI agent
+
+The easiest way to install is to let your coding agent do it. Copy this prompt into Claude Code, Codex, OpenCode or any other agent that can run shell commands. The agent does the terminal part and then tells you the few clicks you have to make in the browser. Prefer to do it yourself? Follow the [manual installation](#manual-installation-macos-linux) below.
+
+```text
+Install T3 Browser Bridge on this computer (macOS or Linux), so that the AI agents I use in T3 Code can control my Chrome or Opera. Repository: https://github.com/kagrom/t3-chrome-bridge
+
+Work step by step and tell me what you change:
+
+1. Check that Node.js 20 or later is installed (node -v). If it is missing or older, stop and tell me how to install it.
+2. If the repository is not cloned yet, clone it into ~/t3-chrome-bridge and work there. It has no npm dependencies, so do not run npm install.
+3. Run: node scripts/install.mjs --print-mcp
+   It creates a local key file, updates the "key" field in extension/manifest.json (this change is expected; never commit .extension-key.pem) and registers the native messaging host for every Chromium browser it finds. Keep the paths it prints.
+4. Ask me which agents I use in T3 Code (Claude Code, Codex, OpenCode, Gemini in Antigravity). For each of them, register the MCP server named t3-chrome exactly as the "Manual installation" section of README.md describes, with the absolute paths from step 3. Back up every configuration file before you edit it and keep its existing entries.
+5. You cannot do the browser part yourself, so give me these steps: open chrome://extensions (or opera://extensions), turn on Developer mode, click "Load unpacked", select the extension folder (print its full path) and pin the extension icon to the toolbar. The dot in the extension popup should be green.
+6. Finally, tell me to start a NEW thread in T3 Code and ask the agent: "Check browser_status, then open example.com and tell me the page title".
+
+Do not use sudo, and do not change anything outside the repository and the agents' configuration files.
+```
+
+## Manual installation (macOS, Linux)
 
 Requirements: Node.js 20 or later, Chrome 116 or later or Opera (tested with version 142; Chromium, Brave and Edge also work), T3 Code. The project has no npm dependencies, so `npm install` is not needed.
 
