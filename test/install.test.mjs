@@ -23,7 +23,7 @@ function sandbox() {
   }
   fs.mkdirSync(home);
   const run = (...args) =>
-    execFileSync(process.execPath, [path.join(repo, "scripts/install.mjs"), ...args], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    execFileSync(process.execPath, [path.join(repo, "scripts/install.mjs"), ...args], { env: { ...process.env, HOME: home }, encoding: "utf8", stdio: "pipe" });
   return { tmp, repo, home, run, cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }) };
 }
 
@@ -35,7 +35,7 @@ test("install registers the host for the stable id and changes no tracked file",
     const out = s.run("--print-mcp");
 
     assert.match(out, new RegExp(`Extension id: ${EXTENSION_ID}`));
-    assert.match(out, /claude mcp add --scope user t3-chrome/);
+    for (const agent of [/claude mcp add --scope user t3-chrome/, /\[mcp_servers\.t3-chrome\]/, /"type": "local"/, /"mcpServers"/]) assert.match(out, agent);
     assert.equal(fs.readFileSync(path.join(s.repo, "extension/manifest.json"), "utf8"), manifestBefore, "manifest.json must not change");
     assert.equal(fs.existsSync(path.join(s.repo, ".extension-key.pem")), false, "no private key is created");
 
@@ -54,16 +54,17 @@ test("install registers the host for the stable id and changes no tracked file",
 
     s.run("--uninstall");
     assert.equal(fs.existsSync(path.join(s.home, CHROME, "NativeMessagingHosts", HOST)), false);
+    assert.equal(fs.existsSync(host.path), false, "the launcher is removed too");
   } finally {
     s.cleanup();
   }
 });
 
-test("install skips browsers that are not installed", { skip: !CHROME && "macOS and Linux only" }, () => {
+test("install stops with a clear message when no browser is installed", { skip: !CHROME && "macOS and Linux only" }, () => {
   const s = sandbox();
   try {
-    s.run();
-    assert.equal(fs.existsSync(path.join(s.home, CHROME)), false);
+    assert.throws(() => s.run(), (err) => err.status === 1 && /No supported browser found/.test(err.stderr));
+    assert.equal(fs.existsSync(path.join(s.home, CHROME)), false, "no browser folder is created");
   } finally {
     s.cleanup();
   }

@@ -55,7 +55,13 @@ if (args.has("--uninstall")) {
       console.log(`removed ${f}`);
     }
   }
+  fs.rmSync(path.join(ROOT, "host", "launch-host.sh"), { force: true });
   process.exit(0);
+}
+
+if (!hostDirs.length) {
+  console.error(`No supported browser found in ${os.homedir()} (Chrome, Chromium, Brave, Edge${process.platform === "darwin" ? " or Opera" : ""}). Install one, start it once, then run this script again.`);
+  process.exit(1);
 }
 
 // 1. Extension id. Chrome derives it from the public key in manifest.json
@@ -101,17 +107,25 @@ console.log(`\nExtension id: ${extensionId}`);
 console.log(`Load unpacked in chrome://extensions or opera://extensions (Developer mode): ${EXT_DIR}`);
 
 if (args.has("--print-mcp")) {
+  const node = process.execPath;
   const server = path.join(ROOT, "mcp", "server.mjs");
-  console.log(`\nRegister the MCP server for each agent provider used in T3 Code:
+  console.log(`
+Register the MCP server for each agent you use in T3 Code (details in README.md):
 
-  Claude:
-    claude mcp add --scope user t3-chrome -- "${process.execPath}" "${server}"
+  Claude Code:
+    claude mcp add --scope user t3-chrome -- "${node}" "${server}"
 
   Codex (~/.codex/config.toml):
     [mcp_servers.t3-chrome]
-    command = "${process.execPath}"
+    command = "${node}"
     args = ["${server}"]
     startup_timeout_sec = 10
     tool_timeout_sec = 180
+
+  OpenCode (~/.config/opencode/opencode.json, "mcp" section):
+    "t3-chrome": { "type": "local", "command": ["${node}", "${server}"], "enabled": true }
+
+  Gemini in Antigravity (~/.t3/userdata/providers/antigravity/<id>/config/mcp_config.json):
+    { "mcpServers": { "t3-chrome": { "command": "${node}", "args": ["${server}"] } } }
 `);
 }
