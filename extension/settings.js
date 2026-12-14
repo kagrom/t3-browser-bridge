@@ -48,7 +48,8 @@ export function revokeSession(session) {
 export function hostOf(url) {
   try {
     const u = new URL(url);
-    if (u.protocol === "http:" || u.protocol === "https:") return u.hostname;
+    // "bank.com." is the same site as "bank.com" (fully qualified DNS name).
+    if (u.protocol === "http:" || u.protocol === "https:") return u.hostname.replace(/\.+$/, "");
     return null;
   } catch {
     return null;
@@ -67,11 +68,11 @@ export function isBlocked(url) {
   } catch {
     return false;
   }
-  const target = `${u.hostname}${u.pathname}`;
-  const matches = (pattern) => {
-    const re = wildcardToRegExp(pattern);
-    return re.test(u.hostname) || re.test(target);
-  };
+  const host = u.hostname.replace(/\.+$/, "");
+  const target = `${host}${u.pathname}`;
+  // A pattern with a path ("example.com/admin*") matches host + path; a host
+  // pattern matches only the host, so "*.bank.com" does not hit evil.org/a.bank.com.
+  const matches = (pattern) => wildcardToRegExp(pattern).test(pattern.includes("/") ? target : host);
   return settings.blockedPatterns.some((p) => {
     const pattern = p.trim();
     if (!pattern) return false;
@@ -97,7 +98,12 @@ export async function checkPermission(url, kind, ctx) {
   if (kind === "js" && !settings.jsEnabled && !full) {
     return "javascript_tool is turned off. The user can turn it on in the T3 Browser Bridge options.";
   }
-  if (isNeutralUrl(url)) return null;
+  if (isNeutralUrl(url)) {
+    // JavaScript on an empty page has no site to approve; it could navigate
+    // or send requests past the approval prompt.
+    if (kind === "js" && !full) return "javascript_tool runs only on a website. Open the page first, then retry.";
+    return null;
+  }
   const host = hostOf(url);
   if (!host) return `This page (${url.slice(0, 80)}) cannot be controlled by the extension.`;
   if (isBlocked(url)) return `The user blocked ${host} in T3 Browser Bridge. Do not try to reach it another way.`;
@@ -181,8 +187,11 @@ async function askUser({ host, kind, key, ctx }) {
   });
 }
 
-chrome.runtime.onMessage.addListener((msg) => {
-  if (msg?.type === "approval_decision") pendingApprovals.get(msg.id)?.finish(msg.decision);
+// Only the extension's own pages (the approval window) may answer, not content scripts.
+export const fromExtensionPage = (sender) => typeof sender?.url === "string" && sender.url.startsWith(chrome.runtime.getURL(""));
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type === "approval_decision" && fromExtensionPage(sender)) pendingApprovals.get(msg.id)?.finish(msg.decision);
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {

@@ -512,6 +512,29 @@ try {
     assert.ok(!c.isError, textOf(c));
   });
 
+  await step("fast pages and missing history return at once; no JavaScript on empty tabs", async () => {
+    const t0 = Date.now();
+    const r = await tool("tabs_create_mcp", { url: pageUrl });
+    assert.ok(!r.isError, textOf(r));
+    const id = Number(textOf(r).match(/tab (\d+)/)[1]);
+    const fwd = await tool("navigate", { tabId: id, url: "forward" });
+    assert.equal(fwd.isError, true);
+    assert.match(textOf(fwd), /no page to go forward/);
+    assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+    const blank = await tool("tabs_create_mcp", {});
+    const blankId = Number(textOf(blank).match(/tab (\d+)/)[1]);
+    await setExtensionSettings({ jsEnabled: true });
+    try {
+      const js = await tool("javascript_tool", { tabId: blankId, text: "1+1" });
+      assert.equal(js.isError, true);
+      assert.match(textOf(js), /runs only on a website/);
+    } finally {
+      await setExtensionSettings({ jsEnabled: false });
+    }
+    await tool("tabs_close_mcp", { tabId: id });
+    await tool("tabs_close_mcp", { tabId: blankId });
+  });
+
   await step("full access: other tabs, no prompts, JavaScript, unmasked fields, key files", async () => {
     // A tab the "user" opened outside the agent's group, on a host this session never approved.
     const outsideUrl = `http://localhost:${server.address().port}/?full-access`;

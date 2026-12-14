@@ -1,6 +1,6 @@
 // Tool implementations. Input goes through the Chrome DevTools Protocol
 // (chrome.debugger), page reading through the page-reader content script.
-import { checkPermission, isNeutralUrl, settings, grantSession, revokeSession, hostOf, isBlocked, isFullAccess } from "./settings.js";
+import { checkPermission, isNeutralUrl, settings, grantSession, revokeSession, hostOf, isBlocked, isFullAccess, fromExtensionPage } from "./settings.js";
 import { pressKeys } from "./keys.js";
 import { loadSessions, noteCall, sessionLabel, groupTitle, sessionInfo, knownSessions, renameSession, clientLabel, forgetSession } from "./sessions.js";
 import { USE_GROUPS } from "./browser.js";
@@ -21,12 +21,36 @@ const ok = (text) => ({ content: [{ type: "text", text }] });
 const fail = (text) => ({ isError: true, content: [{ type: "text", text }] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function loadGroups() {
-  if (sessionGroups.size || sessionLists.size) return;
-  const { groups = {}, tabLists = {} } = await chrome.storage.session.get(["groups", "tabLists"]);
-  for (const [s, g] of Object.entries(groups)) sessionGroups.set(s, g);
-  for (const [s, ids] of Object.entries(tabLists)) sessionLists.set(s, new Set(ids));
+// Loaded once per service-worker start; concurrent calls share the same read,
+// so a slow read cannot overwrite groups created in the meantime.
+let groupsLoaded = null;
+function loadGroups() {
+  groupsLoaded ||= chrome.storage.session.get(["groups", "tabLists"]).then(
+    ({ groups = {}, tabLists = {} }) => {
+      for (const [s, g] of Object.entries(groups)) if (!sessionGroups.has(s)) sessionGroups.set(s, g);
+      for (const [s, ids] of Object.entries(tabLists)) if (!sessionLists.has(s)) sessionLists.set(s, new Set(ids));
+    },
+    (err) => {
+      groupsLoaded = null;
+      throw err;
+    },
+  );
+  return groupsLoaded;
 }
+
+// A tab that is loading has its new address in pendingUrl and may still show
+// the old one (or "") in url: both must be allowed.
+async function checkTab(tab, kind, ctx) {
+  const urls = [...new Set([tab.url, tab.pendingUrl].filter(Boolean))];
+  if (!urls.length) urls.push("");
+  for (const url of urls) {
+    const denied = await checkPermission(url, kind, ctx);
+    if (denied) return denied;
+  }
+  return null;
+}
+
+const tabIsBlocked = (tab) => isBlocked(tab?.url || "") || isBlocked(tab?.pendingUrl || "");
 
 async function saveGroups() {
   await chrome.storage.session.set({
@@ -118,7 +142,7 @@ async function createTabInGroup(session, url) {
 // needed) and approves its site for this session: the user picked it.
 export async function adoptTab(session, tabId) {
   const tab = await chrome.tabs.get(tabId);
-  if (isBlocked(tab.url || "")) throw new Error(`The user blocked ${hostOf(tab.url)} in T3 Browser Bridge.`);
+  if (tabIsBlocked(tab)) throw new Error(`The user blocked ${hostOf(tab.url || tab.pendingUrl)} in T3 Browser Bridge.`);
   await addToSession(session, tab);
   grantSession(session, hostOf(tab.url || ""));
   return chrome.tabs.get(tabId);
@@ -232,7 +256,9 @@ async function requestUserTabs(ctx, reason) {
   });
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // The popup and the tab picker are extension pages; content scripts may not use these.
+  if (!fromExtensionPage(sender)) return;
   if (msg?.type === "share_decision") {
     const tabIds = Array.isArray(msg.tabIds) ? msg.tabIds.filter((x) => typeof x === "number") : [];
     pendingShares.get(msg.id)?.(tabIds.length ? tabIds : null);
@@ -286,8 +312,15 @@ function describeTabs(tabs) {
 }
 
 // ---------- debugger ----------
-async function attach(tabId) {
-  if (attached.has(tabId)) return;
+// Parallel calls on one tab share a single attach (a second attach would fail).
+const attaching = new Map(); // tabId -> Promise
+function attach(tabId) {
+  if (attached.has(tabId)) return Promise.resolve();
+  if (!attaching.has(tabId)) attaching.set(tabId, attachNow(tabId).finally(() => attaching.delete(tabId)));
+  return attaching.get(tabId);
+}
+
+async function attachNow(tabId) {
   await chrome.debugger.attach({ tabId }, "1.3");
   attached.set(tabId, { console: [], network: new Map(), dialogs: [], fileChooser: null });
   await Promise.all([
@@ -422,12 +455,17 @@ async function screenshot(tabId, clip) {
     const bmp = await createImageBitmap(blob);
     const cssW = clip ? clip.width : vv.clientWidth;
     const cssH = clip ? clip.height : vv.clientHeight;
+    if (!(cssW > 0 && cssH > 0)) {
+      bmp.close();
+      throw new Error("The page has no visible area (minimized window or zero-size zoom region).");
+    }
     // Full screenshots: 1 image px = 1 CSS px (or smaller for wide screens).
     let scale = clip ? bmp.width / cssW : Math.min(1, MAX_IMAGE_WIDTH / cssW);
     const w = Math.round(cssW * scale);
     const h = Math.round(cssH * scale);
     const canvas = new OffscreenCanvas(w, h);
     canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
+    bmp.close();
     const out = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 });
     if (!clip) imageScale.set(tabId, scale);
     return { data: await blobToBase64(out), width: w, height: h, scale };
@@ -503,7 +541,7 @@ async function clickAndCatchChooser(tabId, point, button = "left", count = 1, mo
 async function computer(args, ctx) {
   const tabId = args.tabId;
   const tab = await ownedTab(tabId, ctx.session);
-  const denied = await checkPermission(tab.url || tab.pendingUrl, "site", ctx);
+  const denied = await checkTab(tab, "site", ctx);
   if (denied) return fail(denied);
   await attach(tabId);
   const mods = modifierMask(args.modifiers);
@@ -643,7 +681,7 @@ async function objectForBackendNode(tabId, backendNodeId) {
 
 async function fileUpload(args, ctx) {
   const tab = await ownedTab(args.tabId, ctx.session);
-  const denied = await checkPermission(tab.url, "site", ctx);
+  const denied = await checkTab(tab, "site", ctx);
   if (denied) return fail(denied);
   const paths = args.paths;
   if (!Array.isArray(paths) || !paths.length) return fail('file_upload needs "paths".');
@@ -718,7 +756,9 @@ function normalizeUrl(url) {
   return `https://${url}`;
 }
 
-function waitForLoad(tabId, timeoutMs = 30_000) {
+// Resolves when the tab finishes loading. checkNow: the load may already be
+// over (fast or cached pages), so look at the tab once the listener is set.
+function waitForLoad(tabId, { timeoutMs = 30_000, checkNow = false } = {}) {
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer);
@@ -730,16 +770,26 @@ function waitForLoad(tabId, timeoutMs = 30_000) {
     };
     const timer = setTimeout(done, timeoutMs);
     chrome.tabs.onUpdated.addListener(listener);
+    if (checkNow) {
+      chrome.tabs.get(tabId).then(
+        (t) => t.status === "complete" && !t.pendingUrl && done(),
+        () => done(),
+      );
+    }
   });
 }
 
 async function navigate(args, ctx) {
   const tab = await ownedTab(args.tabId, ctx.session);
   if (args.url === "back" || args.url === "forward") {
-    const denied = await checkPermission(tab.url, "site", ctx);
+    const denied = await checkTab(tab, "site", ctx);
     if (denied) return fail(denied);
     const loaded = waitForLoad(tab.id);
-    await (args.url === "back" ? chrome.tabs.goBack(tab.id) : chrome.tabs.goForward(tab.id)).catch(() => {});
+    try {
+      await (args.url === "back" ? chrome.tabs.goBack(tab.id) : chrome.tabs.goForward(tab.id));
+    } catch {
+      return fail(`There is no page to go ${args.url} to in this tab.`);
+    }
     await loaded;
   } else {
     const url = normalizeUrl(String(args.url || ""));
@@ -750,17 +800,21 @@ async function navigate(args, ctx) {
     await chrome.tabs.update(tab.id, { url });
     await loaded;
   }
-  const now = await chrome.tabs.get(tab.id);
-  // A redirect may land on a site that was not approved yet.
-  const after = await checkPermission(now.url, "site", ctx);
-  if (after) return fail(`Navigation ended on ${now.url}. ${after}`);
-  return ok(`Tab ${now.id}: ${now.title} - ${now.url}`);
+  return afterLoad(tab.id, ctx, (now) => `Tab ${now.id}: ${now.title} - ${now.url}`);
+}
+
+// A redirect may land on a site that was not approved yet (or is blocked).
+async function afterLoad(tabId, ctx, describe) {
+  const now = await chrome.tabs.get(tabId);
+  const denied = await checkTab(now, "site", ctx);
+  if (denied) return fail(`The page ended on ${now.url || now.pendingUrl}. ${denied}`);
+  return ok(describe(now));
 }
 
 // ---------- tools ----------
 async function readTool(args, ctx, fn, fnArgs) {
   const tab = await ownedTab(args.tabId, ctx.session);
-  const denied = await checkPermission(tab.url, "site", ctx);
+  const denied = await checkTab(tab, "site", ctx);
   if (denied) return fail(denied);
   if (!/^https?:/i.test(tab.url || "") && !isNeutralUrl(tab.url)) return fail("This page cannot be read by an extension.");
   return inPage(tab.id, fn, fnArgs);
@@ -781,7 +835,8 @@ const HANDLERS = {
     }
     if (isFullAccess()) {
       const mine = new Set(tabs.map((t) => t.id));
-      const others = (await chrome.tabs.query({})).filter((t) => !mine.has(t.id));
+      // Blocked sites stay hidden even with full access.
+      const others = (await chrome.tabs.query({})).filter((t) => !mine.has(t.id) && !tabIsBlocked(t));
       if (others.length) {
         parts.push(`Full access is on: you may also use these other open tabs. The user may be working in them, so do not navigate away, close them or submit anything unless asked.\n${describeTabs(others)}`);
       }
@@ -795,9 +850,9 @@ const HANDLERS = {
       if (denied) return fail(denied);
     }
     const tab = await createTabInGroup(ctx.session, args.url ? normalizeUrl(args.url) : undefined);
-    if (args.url) await waitForLoad(tab.id);
-    const t = await chrome.tabs.get(tab.id);
-    return ok(`Created tab ${t.id}: ${t.url || t.pendingUrl}`);
+    if (!args.url) return ok(`Created tab ${tab.id}: about:blank`);
+    await waitForLoad(tab.id, { checkNow: true });
+    return afterLoad(tab.id, ctx, (t) => `Created tab ${t.id}: ${t.url || t.pendingUrl}`);
   },
 
   async request_user_tab(args, ctx) {
@@ -826,6 +881,7 @@ const HANDLERS = {
 
   async tabs_close_mcp(args, ctx) {
     const tab = await ownedTab(args.tabId, ctx.session);
+    if (tabIsBlocked(tab)) return fail(`The user blocked ${hostOf(tab.url || tab.pendingUrl)} in T3 Browser Bridge.`);
     await chrome.tabs.remove(tab.id);
     return ok(`Closed tab ${tab.id}.`);
   },
@@ -868,7 +924,7 @@ const HANDLERS = {
 
   async read_console_messages(args, ctx) {
     const tab = await ownedTab(args.tabId, ctx.session);
-    const denied = await checkPermission(tab.url, "site", ctx);
+    const denied = await checkTab(tab, "site", ctx);
     if (denied) return fail(denied);
     const fresh = !attached.has(tab.id);
     await attach(tab.id);
@@ -887,7 +943,7 @@ const HANDLERS = {
 
   async read_network_requests(args, ctx) {
     const tab = await ownedTab(args.tabId, ctx.session);
-    const denied = await checkPermission(tab.url, "site", ctx);
+    const denied = await checkTab(tab, "site", ctx);
     if (denied) return fail(denied);
     const fresh = !attached.has(tab.id);
     await attach(tab.id);
@@ -912,9 +968,9 @@ const HANDLERS = {
 
   async javascript_tool(args, ctx) {
     const tab = await ownedTab(args.tabId, ctx.session);
-    const site = await checkPermission(tab.url, "site", ctx);
+    const site = await checkTab(tab, "site", ctx);
     if (site) return fail(site);
-    const denied = await checkPermission(tab.url, "js", ctx);
+    const denied = await checkTab(tab, "js", ctx);
     if (denied) return fail(denied);
     await attach(tab.id);
     const res = await cdp(tab.id, "Runtime.evaluate", {
@@ -957,7 +1013,8 @@ export async function executeTool(name, args, ctx) {
   const tab = tabId !== null && name !== "browser_batch" ? await ownedTab(tabId, ctx.session).catch(() => null) : null;
   if (await noteCall(ctx, name, tab?.url)) await retitleGroup(ctx.session);
   ctx.label = sessionLabel(ctx.session);
-  const showsIndicator = !!tab && name !== "tabs_close_mcp";
+  // No script goes into a blocked page, not even the indicator.
+  const showsIndicator = !!tab && name !== "tabs_close_mcp" && !tabIsBlocked(tab);
   if (showsIndicator) await showIndicator(tabId, ctx.session);
   try {
     return await handler(args, ctx);

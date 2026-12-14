@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 // settings.js registers chrome.* listeners when loaded; a stub is enough here.
 const listener = { addListener() {} };
 globalThis.chrome = { runtime: { onMessage: listener }, storage: { onChanged: listener } };
-const { settings, hostOf, isBlocked, isNeutralUrl } = await import("../extension/settings.js");
+const { settings, hostOf, isBlocked, isNeutralUrl, checkPermission } = await import("../extension/settings.js");
 
 beforeEach(() => {
-  settings.blockedPatterns = [];
+  Object.assign(settings, { mode: "ask", jsEnabled: false, jsNoPrompt: false, paused: false, allowedSites: {}, blockedPatterns: [] });
 });
 
 test("hostOf returns the host of http(s) pages only", () => {
@@ -61,4 +61,42 @@ test("blank lines and special characters in patterns are safe", () => {
   assert.equal(isBlocked("https://aab.com/"), false, "+ is not a regular expression");
   assert.equal(isBlocked("https://xy.org/"), false, "( | ) are not a regular expression");
   assert.equal(isBlocked("not a url"), false);
+});
+
+test("a trailing dot does not get around the blocked list", () => {
+  settings.blockedPatterns = ["*.bank.com", "mail.example.com"];
+  assert.equal(hostOf("https://bank.com./"), "bank.com");
+  assert.equal(isBlocked("https://bank.com./"), true);
+  assert.equal(isBlocked("https://www.bank.com../login"), true);
+  assert.equal(isBlocked("https://mail.example.com./"), true);
+});
+
+test("a host pattern does not match the path of another site", () => {
+  settings.blockedPatterns = ["*.bank.com"];
+  assert.equal(isBlocked("https://evil.org/a.bank.com"), false);
+  assert.equal(isBlocked("https://evil.org/x/www.bank.com"), false);
+});
+
+test("javascript_tool needs a website, not an empty page", async () => {
+  settings.jsEnabled = true;
+  for (const url of ["about:blank", "", "chrome://newtab/"]) {
+    assert.match(await checkPermission(url, "js", { session: "s" }), /runs only on a website/, url);
+    assert.equal(await checkPermission(url, "site", { session: "s" }), null, url);
+  }
+  settings.mode = "full";
+  assert.equal(await checkPermission("about:blank", "js", { session: "s" }), null, "full access allows it");
+});
+
+test("blocked and paused win over full access and allowed sites", async () => {
+  settings.mode = "full";
+  settings.blockedPatterns = ["*.bank.com"];
+  assert.match(await checkPermission("https://bank.com/", "site", { session: "s" }), /blocked bank\.com/);
+  settings.mode = "allow_all";
+  settings.jsEnabled = true;
+  settings.jsNoPrompt = true;
+  settings.allowedSites = { "bank.com": { js: true } };
+  assert.match(await checkPermission("https://www.bank.com/", "js", { session: "s" }), /blocked/);
+  settings.blockedPatterns = [];
+  settings.paused = true;
+  assert.match(await checkPermission("https://example.com/", "site", { session: "s" }), /stopped browser control/);
 });

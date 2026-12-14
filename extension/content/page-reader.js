@@ -1,4 +1,4 @@
-// Content script (all frames, document_start). Builds a compact accessibility
+// Content script, injected on demand into the main frame. Builds a compact accessibility
 // tree with stable element references (ref_1, ref_2...) that the agent can
 // pass back to click, type or fill forms. Elements are held through WeakRef,
 // so references never keep detached DOM alive.
@@ -195,7 +195,15 @@
   function find(query, limit = 20, reveal = false) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const out = [];
-    const all = document.querySelectorAll("body *");
+    // Same reach as the tree: the document and open shadow roots.
+    const all = [];
+    const collect = (root) => {
+      for (const el of root.querySelectorAll("*")) {
+        all.push(el);
+        if (el.shadowRoot) collect(el.shadowRoot);
+      }
+    };
+    collect(document.body || document.documentElement);
     for (const el of all) {
       if (out.length >= limit) break;
       if (SKIP_TAGS.has(el.tagName.toLowerCase()) || !isVisible(el)) continue;
@@ -208,8 +216,7 @@
     return out;
   }
 
-  // Coordinates of an element centre in this frame's viewport. The service
-  // worker adds the frame offset when the element is inside an iframe.
+  // Coordinates of an element centre in the main frame's viewport.
   function locate(refId, scroll = true) {
     const el = resolve(refId);
     if (!el) return { error: `Element ${refId} not found. Read the page again.` };
