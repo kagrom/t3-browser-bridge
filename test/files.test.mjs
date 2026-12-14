@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveUploadPaths, prepareArgs } from "../mcp/files.mjs";
+import { resolveUploadPaths, prepareArgs, isSensitive } from "../mcp/files.mjs";
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "t3cb-files-")));
 const put = (rel, body = "x") => {
@@ -54,4 +54,17 @@ test("prepareArgs checks file_upload steps inside browser_batch", () => {
   assert.deepEqual(prepareArgs("browser_batch", { actions: [{ name: "file_upload", input: { paths: [put(".env")] } }] }).actions[0].input.sensitivePaths, [path.join(dir, ".env")]);
   assert.throws(() => prepareArgs("browser_batch", { actions: [{ name: "file_upload", input: { paths: [path.join(dir, "nope")] } }] }), /step #1/);
   assert.deepEqual(prepareArgs("navigate", { url: "x" }), { url: "x" });
+});
+
+test("credential folders are recognised in any letter case", () => {
+  for (const rel of [".SSH/config", ".Aws/credentials", ".Config/GH/hosts.yml", "KEYCHAINS/login.keychain-db"]) {
+    assert.ok(isSensitive(path.join(dir, rel)), rel);
+  }
+});
+
+test("a differently cased path cannot get around the check (case-insensitive disks)", { skip: process.platform !== "darwin" && "macOS disks are case-insensitive by default" }, () => {
+  const real = put(".ssh/known_hosts");
+  const shouted = path.join(dir, ".SSH", "known_hosts");
+  assert.throws(() => resolveUploadPaths([shouted]), /credential/);
+  assert.deepEqual(resolveUploadPaths([shouted], { allowSensitive: true }), [real], "the on-disk spelling is returned");
 });

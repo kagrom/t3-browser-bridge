@@ -15,9 +15,11 @@ const SENSITIVE_DIRS = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", 
 const SENSITIVE_DIR_PAIRS = [[".config", "gcloud"], [".config", "gh"]];
 const SENSITIVE_NAME = /^(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(pem|key|p12|pfx|keychain-db))$/i;
 
+// Case-insensitive: macOS and Windows file systems usually are, so ~/.SSH is ~/.ssh.
+const DIRS_LOWER = SENSITIVE_DIRS.map((d) => d.toLowerCase());
 export function isSensitive(realPath) {
-  const parts = realPath.split(path.sep);
-  if (parts.some((p) => SENSITIVE_DIRS.includes(p))) return true;
+  const parts = realPath.split(path.sep).map((p) => p.toLowerCase());
+  if (parts.some((p) => DIRS_LOWER.includes(p))) return true;
   for (let i = 0; i < parts.length - 1; i++) {
     if (SENSITIVE_DIR_PAIRS.some(([a, b]) => parts[i] === a && parts[i + 1] === b)) return true;
   }
@@ -35,7 +37,8 @@ export function resolveUploadPaths(input, { allowSensitive = false } = {}) {
     const abs = path.resolve(p);
     let real;
     try {
-      real = fs.realpathSync(abs);
+      // .native returns the on-disk spelling (~/.SSH -> ~/.ssh on macOS).
+      real = fs.realpathSync.native(abs);
     } catch {
       throw new Error(`File not found: ${abs}`);
     }
